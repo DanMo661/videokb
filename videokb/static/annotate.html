@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>评测集标注 · VideoKB</title>
+<script src="/static/tailwind.js"></script>
+<script>
+tailwind.config = {
+  theme: { extend: {
+    colors: {
+      canvas: "#F6F6F4", card: "#FFFFFF",
+      fg: "#1C1917", mutefg: "#78716C", line: "#E7E5E4",
+      accent: "#2563EB", accentsoft: "#EFF4FF",
+      rail: "#171B2D", railfg: "#8B92A8", railline: "#262C45",
+      danger: "#DC2626"
+    },
+    fontFamily: {
+      sans: ["-apple-system", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "system-ui", "sans-serif"],
+      mono: ["JetBrains Mono", "Cascadia Mono", "Consolas", "ui-monospace", "monospace"]
+    },
+    boxShadow: { card: "0 1px 2px rgb(28 25 23 / .04), 0 4px 16px -8px rgb(28 25 23 / .06)" }
+  } }
+}
+</script>
+<style>
+  html { background: #F6F6F4; }
+  body { -webkit-font-smoothing: antialiased; }
+  :where(button, a, input, textarea, select, [tabindex]):focus-visible {
+    outline: 2px solid #2563EB; outline-offset: 2px; border-radius: 6px; }
+  ::selection { background: #2563EB; color: #fff; }
+  ::placeholder { color: #A8A29E; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body class="bg-canvas text-fg font-sans text-sm min-h-screen">
+
+<header class="sticky top-0 z-40 border-b border-line bg-card/90 backdrop-blur">
+  <div class="max-w-[1200px] mx-auto px-6 h-13 py-2.5 flex items-center gap-3">
+    <a href="/" class="flex items-center gap-2 cursor-pointer">
+      <div class="w-7 h-7 rounded-[9px] bg-accent grid place-items-center">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="white"><path d="M8 5.14v13.72c0 .96 1.05 1.55 1.87 1.05l10.7-6.86a1.25 1.25 0 0 0 0-2.1L9.87 4.09C9.05 3.59 8 4.18 8 5.14Z"/></svg>
+      </div>
+      <span class="font-semibold tracking-tight">评测集标注</span>
+    </a>
+    <span class="text-xs text-mutefg">目标 150 条：单源 100 · 跨视频 30 · 库外拒答 20</span>
+    <div id="progress" class="ml-auto text-xs text-mutefg font-mono tabular-nums">已标 0</div>
+  </div>
+</header>
+
+<main class="max-w-[1200px] mx-auto px-6 py-6 grid lg:grid-cols-5 gap-5">
+
+  <!-- 左：问题编辑 -->
+  <section class="lg:col-span-2 space-y-5">
+    <div class="rounded-2xl bg-card border border-line shadow-card p-5">
+      <h2 class="font-semibold tracking-tight mb-3">1. 写一条真实问题</h2>
+      <textarea id="query" rows="2"
+        class="w-full rounded-xl border border-line bg-canvas/60 px-3.5 py-2.5 text-sm leading-relaxed resize-y focus:border-accent"
+        placeholder="像日常问知识库那样提问，不提示答案词。例：核磁共振为什么能拍出立体图像？"></textarea>
+      <div class="mt-2.5 flex flex-wrap items-center gap-2">
+        <span class="text-xs text-mutefg">类型</span>
+        <select id="qtype" class="rounded-lg border border-line bg-card px-2 h-8 text-xs cursor-pointer">
+          <option value="single">单源（答案在一个视频内）</option>
+          <option value="cross">跨视频（需要综合多个视频）</option>
+          <option value="ooc">库外（馆内没有答案，应拒答）</option>
+        </select>
+      </div>
+      <p id="typeHint" class="mt-1.5 text-xs text-mutefg">在右侧检索，点「标记」把出处时间段加入金标（1-3 段，同一视频可以标多段）。</p>
+      <p id="typeHintCross" class="mt-1.5 text-xs text-mutefg hidden">在右侧检索，把涉及到的每个视频各标 1 段出处（共 2-4 段，同一视频内也可多段）。</p>
+      <p id="typeHintOoc" class="mt-1.5 text-xs text-mutefg hidden">馆内答不了的问题（超纲/太新/太偏）。不用标出处，直接保存。</p>
+      <div class="mt-3 flex items-center gap-2.5">
+        <button onclick="save(this)"
+          class="rounded-lg bg-accent text-white px-4 h-9 text-sm font-medium hover:bg-blue-700 active:bg-blue-800 active:translate-y-px transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait">保存这条</button>
+        <button onclick="clearAll()"
+          class="rounded-lg border border-line bg-card px-3 h-9 text-sm font-medium hover:bg-canvas active:translate-y-px transition-colors cursor-pointer">清空</button>
+      </div>
+    </div>
+
+    <div class="rounded-2xl bg-card border border-line shadow-card p-5">
+      <div class="flex items-center gap-2 mb-2.5">
+        <h2 class="font-semibold tracking-tight">从提问日志导入</h2>
+        <span class="text-xs text-mutefg">你真实问过的，最值钱</span>
+        <button onclick="loadLog()" class="ml-auto text-xs text-accent hover:underline cursor-pointer">刷新</button>
+      </div>
+      <div id="qlog" class="space-y-1 max-h-56 overflow-y-auto text-xs">
+        <div class="text-mutefg">点「刷新」载入历史提问</div>
+      </div>
+    </div>
+
+    <div class="rounded-2xl bg-card border border-line shadow-card p-5">
+      <h2 class="font-semibold tracking-tight mb-2.5">金标出处 <span id="goldCount" class="text-xs text-mutefg font-normal">(0)</span></h2>
+      <div id="goldList" class="space-y-1.5 text-xs text-mutefg">还没有标记。类型选 single/cross 时右侧检索后点「标记」。</div>
+    </div>
+  </section>
+
+  <!-- 右：检索与标记 -->
+  <section class="lg:col-span-3 space-y-5">
+    <div class="rounded-2xl bg-card border border-line shadow-card p-5">
+      <div class="flex gap-2">
+        <input id="q" placeholder="检索词（默认跟随左边的问题，可改）"
+          class="flex-1 min-w-0 rounded-lg border border-line bg-canvas/60 px-3 h-9 text-sm focus:border-accent"
+          onkeydown="if(event.key==='Enter')doSearch(event)">
+        <button onclick="doSearch()"
+          class="rounded-lg bg-fg text-white px-4 h-9 text-sm font-medium hover:bg-fg/85 active:translate-y-px transition-colors cursor-pointer">检索</button>
+      </div>
+      <label class="mt-2 inline-flex items-center gap-1.5 text-xs text-mutefg cursor-pointer">
+        <input type="checkbox" id="follow" checked class="accent-[#2563EB]"> 检索词跟随左侧问题自动更新
+      </label>
+      <label class="mt-1 inline-flex items-center gap-1.5 text-xs cursor-pointer" title="金标不受系统排序影响，评测更可信；找起来稍慢">
+        <input type="checkbox" id="blind" class="accent-[#2563EB]"> 盲标模式：按转写原文直查（不经过检索排序）
+      </label>
+      <div id="hits" class="mt-4 space-y-2"><div class="text-xs text-mutefg">先在左边写问题</div></div>
+    </div>
+
+    <div class="rounded-2xl bg-card border border-line shadow-card p-5">
+      <div class="flex items-center gap-2 mb-2.5">
+        <h2 class="font-semibold tracking-tight">已保存</h2>
+        <span class="text-xs text-mutefg">点行尾删除可撤回</span>
+      </div>
+      <div id="saved" class="space-y-1 text-xs"><div class="text-mutefg">还没有保存</div></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="fixed right-6 bottom-6 z-50 hidden rounded-lg bg-fg text-white text-sm px-4 py-2.5 shadow-xl"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmtT = s => { s = Math.floor(s || 0); return String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0'); };
+const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.remove('hidden');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.add('hidden'), 3500); };
+
+let gold = [];
+const TYPE_TARGET = { single: 100, cross: 30, ooc: 20 };
+
+function renderGold() {
+  $('#goldCount').textContent = `(${gold.length})`;
+  if (!gold.length) { $('#goldList').innerHTML = '<span class="text-mutefg">还没有标记。</span>'; return; }
+  $('#goldList').innerHTML = gold.map((g, i) => {
+    const t = (WORKS.find(w => w.id === g.work_id) || {}).title || ('#' + g.work_id);
+    return `<div class="flex items-center gap-2 rounded-lg border border-line px-2.5 py-1.5">
+      <span class="font-mono text-[11px] text-accent bg-accentsoft rounded px-1.5 py-0.5">#${String(g.work_id).padStart(3,'0')}</span>
+      <span class="text-fg truncate flex-1" title="${esc(t)}">${esc(t)}</span>
+      <span class="font-mono text-[11px] text-mutefg">${fmtT(g.start_s)} - ${fmtT(g.end_s)}</span>
+      <button onclick="editGold(${i})" class="text-accent hover:underline cursor-pointer shrink-0">改时间</button>
+      <button onclick="gold.splice(${i},1);renderGold()" class="text-danger hover:underline cursor-pointer shrink-0">删</button>
+    </div>`;
+  }).join('');
+}
+function editGold(i) {
+  const g = gold[i];
+  const v = prompt('起止秒，格式：开始,结束', `${Math.floor(g.start_s)},${Math.floor(g.end_s)}`);
+  if (!v) return;
+  const [a, b] = v.split(',').map(x => parseFloat(x.trim()));
+  if (isNaN(a) || isNaN(b) || b <= a) return toast('时间格式不对');
+  gold[i] = { work_id: g.work_id, start_s: a, end_s: b };
+  renderGold();
+}
+
+$('#qtype').addEventListener('change', () => {
+  const t = $('#qtype').value;
+  $('#typeHint').classList.toggle('hidden', t !== 'single');
+  $('#typeHintCross').classList.toggle('hidden', t !== 'cross');
+  $('#typeHintOoc').classList.toggle('hidden', t !== 'ooc');
+});
+$('#query').addEventListener('input', () => {
+  if ($('#follow').checked) { $('#q').value = $('#query').value; }
+});
+
+async function doSearch() {
+  const q = $('#q').value.trim();
+  if (!q) return toast('先输入检索词');
+  if ($('#blind').checked) {
+    $('#hits').innerHTML = '<div class="text-xs text-mutefg animate-pulse">原文直查中…</div>';
+    for (const t of [q, q.slice(0, 8), q.slice(0, 6), q.slice(0, 4)]) {
+      if (!t || t.length < 2) continue;
+      const r = await (await fetch(`/api/eval/textsearch?q=${encodeURIComponent(t)}`)).json();
+      if (r.hits.length) return renderBlind(r.hits, t);
+    }
+    $('#hits').innerHTML = '<div class="text-xs text-mutefg">转写原文里没有匹配，换个关键词或关掉盲标模式</div>';
+    return;
+  }
+  $('#hits').innerHTML = '<div class="animate-pulse space-y-2"><div class="h-3 rounded bg-canvas border border-line w-11/12"></div><div class="h-3 rounded bg-canvas border border-line w-4/5"></div></div>';
+  try {
+    const r = await (await fetch('/api/search', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q, top_k: 10 }) })).json();
+    if (!r.hits.length) { $('#hits').innerHTML = '<div class="text-xs text-mutefg">没有命中（这可能是 ooc 好素材）</div>'; return; }
+    $('#hits').innerHTML = r.hits.map(h => {
+      const arg = JSON.stringify({ work_id: h.work_id, start_s: h.start_s, end_s: h.end_s });
+      return `
+      <div class="hitcard rounded-xl border border-line px-3 py-2.5 hover:bg-canvas/60 transition-colors">
+        <div class="flex items-center gap-2">
+          <span class="font-mono text-[11px] text-mutefg">#${String(h.work_id).padStart(3,'0')}</span>
+          <span class="text-xs font-medium truncate flex-1" title="${esc(h.title)}">${esc(h.title)}</span>
+          <span class="font-mono text-[11px] text-mutefg shrink-0">${fmtT(h.start_s)} - ${fmtT(h.end_s)}</span>
+          <span class="font-mono text-[11px] text-accent shrink-0">${h.score.toFixed(3)}</span>
+          <button onclick='addGold(${arg})'
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-accentsoft hover:text-accent hover:border-accent transition-colors cursor-pointer">标记</button>
+          <button onclick='previewHit(this, ${arg})'
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-canvas transition-colors cursor-pointer">试看</button>
+          <button onclick='contextHit(this, ${arg})'
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-canvas transition-colors cursor-pointer">上下文</button>
+        </div>
+        <div class="text-xs text-mutefg mt-1 leading-relaxed">${esc(h.text.slice(0, 160))}</div>
+      </div>`; }).join('');
+  } catch (e) { $('#hits').innerHTML = `<div class="text-xs text-danger">检索失败：${esc(String(e))}</div>`; }
+}
+function renderBlind(hits, used) {
+  $('#hits').innerHTML = `<div class="text-[11px] text-mutefg mb-2">盲查关键词「${esc(used)}」· 命中 ${hits.length} 段原文（无排序，按视频号排列）</div>` +
+    hits.map(h => {
+      const arg = JSON.stringify({ work_id: h.work_id, start_s: h.start_s, end_s: h.end_s });
+      return `
+      <div class="hitcard rounded-xl border border-line px-3 py-2.5 hover:bg-canvas/60 transition-colors">
+        <div class="flex items-center gap-2">
+          <span class="font-mono text-[11px] text-mutefg">#${String(h.work_id).padStart(3,'0')}</span>
+          <span class="text-xs font-medium truncate flex-1" title="${esc(h.title)}">${esc(h.title)}</span>
+          <span class="font-mono text-[11px] text-mutefg shrink-0">${fmtT(h.start_s)} - ${fmtT(h.end_s)}</span>
+          <button onclick='addGold(${arg})'
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-accentsoft hover:text-accent hover:border-accent transition-colors cursor-pointer">标记</button>
+          <button onclick='previewHit(this, ${arg})'
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-canvas transition-colors cursor-pointer">试看</button>
+          <button onclick='contextHit(this, ${arg})'
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-canvas transition-colors cursor-pointer">上下文</button>
+        </div>
+        <div class="text-xs text-mutefg mt-1 leading-relaxed">${esc(h.text.slice(0, 160))}</div>
+      </div>`; }).join('');
+}
+
+function addGold(g) {
+  if (gold.some(x => x.work_id === g.work_id && x.start_s === g.start_s && x.end_s === g.end_s)) {
+    return toast('这个时间段已经标过了');
+  }
+  gold.push(g);
+  renderGold();
+}
+
+// 试看：原视频从命中起点播到终点（同时只开一个播放器）
+function previewHit(btn, a) {
+  const card = btn.closest('.hitcard');
+  const old = card.querySelector('.preview');
+  if (old) { old.remove(); return; }
+  document.querySelectorAll('#hits .preview').forEach(p => p.remove());
+  const box = document.createElement('div');
+  box.className = 'preview mt-2';
+  box.innerHTML = `<video controls muted preload="auto" class="w-full rounded-lg bg-black max-h-64" src="/api/media/${a.work_id}"></video>
+    <div class="text-[11px] text-mutefg mt-1">自动从 ${fmtT(a.start_s)} 播到 ${fmtT(a.end_s)}；黑屏 = 该源是 HEVC 编码解不了，用「上下文」读文字核对。</div>`;
+  card.appendChild(box);
+  const v = box.querySelector('video');
+  v.addEventListener('loadedmetadata', () => { v.currentTime = a.start_s + 0.1; });
+  v.addEventListener('timeupdate', () => { if (a.end_s && v.currentTime > a.end_s) v.pause(); });
+  v.addEventListener('error', () => { box.querySelector('div').textContent = '源文件不在本机或无法播放，用「上下文」核对。'; });
+  v.play().catch(() => {});
+}
+
+// 上下文：时间戳前后的转写原文 + 画面文字
+async function contextHit(btn, a) {
+  const card = btn.closest('.hitcard');
+  const old = card.querySelector('.ctx');
+  if (old) { old.remove(); return; }
+  const box = document.createElement('div');
+  box.className = 'ctx mt-2 rounded-lg bg-canvas border border-line px-3 py-2 text-xs space-y-1 max-h-56 overflow-y-auto';
+  box.innerHTML = '<div class="text-mutefg animate-pulse">载入中…</div>';
+  card.appendChild(box);
+  try {
+    const r = await (await fetch(`/api/eval/context/${a.work_id}?start=${a.start_s}&end=${a.end_s}`)).json();
+    let html = '';
+    r.segments.forEach(s => {
+      html += `<div><span class="font-mono text-[11px] text-accent">${fmtT(s.start_s)}</span> ${esc(s.text)}</div>`;
+    });
+    r.keyframes.forEach(k => {
+      const parts = [];
+      if (k.ocr_text) parts.push('画面文字：' + k.ocr_text);
+      if (k.visual_desc) parts.push('画面：' + k.visual_desc);
+      if (parts.length) html += `<div><span class="font-mono text-[11px] text-mutefg">${fmtT(k.t_s)}</span> <span class="text-mutefg">${esc(parts.join(' ｜ '))}</span></div>`;
+    });
+    box.innerHTML = html || '<div class="text-mutefg">这个时间段附近没有转写内容（可能是纯音乐/无人声）</div>';
+  } catch (e) { box.innerHTML = `<div class="text-danger">载入失败：${esc(String(e))}</div>`; }
+}
+function clearAll() {
+  gold = []; renderGold();
+  $('#query').value = ''; $('#q').value = '';
+}
+async function save(btn) {
+  const query = $('#query').value.trim(), qtype = $('#qtype').value;
+  if (!query) return toast('先写问题');
+  if (qtype !== 'ooc' && !gold.length) return toast('该类型需要先在右侧标记出处');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await (await fetch('/api/eval/annotations', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, qtype, gold, source: 'human' }) })).json();
+    if (r.ok) { toast(`已保存 ${r.qid}（共 ${r.total} 条）`); clearAll(); refresh(); }
+    else toast(r.message || '保存失败');
+  } catch (e) { toast('保存失败：' + e); }
+  finally { if (btn) btn.disabled = false; }
+}
+
+let WORKS = [];
+async function init() {
+  const w = await (await fetch('/api/eval/works')).json();
+  WORKS = w.works;
+  refresh(); loadLog();
+}
+async function refresh() {
+  const r = await (await fetch('/api/eval/annotations')).json();
+  const items = r.items, byType = {};
+  items.forEach(it => byType[it.type] = (byType[it.type] || 0) + 1);
+  $('#progress').textContent =
+    `单源 ${byType.single || 0}/${TYPE_TARGET.single} · 跨视频 ${byType.cross || 0}/${TYPE_TARGET.cross} · 库外 ${byType.ooc || 0}/${TYPE_TARGET.ooc}`;
+  $('#saved').innerHTML = items.length ? items.map(it => `
+    <div class="flex items-center gap-2 rounded-lg border border-line px-2.5 py-1.5">
+      <span class="font-mono text-[11px] text-mutefg">${it.qid}</span>
+      <span class="rounded px-1 text-[10px] ${it.type === 'ooc' ? 'bg-amber-50 text-amber-700' : it.type === 'cross' ? 'bg-accentsoft text-accent' : 'bg-canvas text-mutefg'}">${it.type}</span>
+      <span class="truncate flex-1" title="${esc(it.query)}">${esc(it.query)}</span>
+      <span class="font-mono text-[11px] text-mutefg">${it.gold.length}段</span>
+      <button onclick="del('${it.qid}')" class="text-danger hover:underline cursor-pointer">删</button>
+    </div>`).join('') : '<div class="text-mutefg">还没有保存</div>';
+}
+async function del(qid) {
+  if (!confirm('删除 ' + qid + '？')) return;
+  await fetch('/api/eval/annotations/' + qid, { method: 'DELETE' });
+  refresh();
+}
+async function loadLog() {
+  const r = await (await fetch('/api/eval/queries-log')).json();
+  $('#qlog').innerHTML = r.questions.length ? r.questions.slice(0, 40).map(q =>
+    `<div class="flex items-center gap-2 rounded-lg border border-line/70 px-2.5 py-1.5">
+      <span class="truncate flex-1 cursor-pointer hover:text-accent" title="${esc(q)}" onclick="pickLog(this.textContent)">${esc(q)}</span>
+    </div>`).join('') : '<div class="text-mutefg">日志里没有可用提问</div>';
+}
+function pickLog(q) {
+  $('#query').value = q;
+  if ($('#follow').checked) $('#q').value = q;
+  toast('已导入，去右侧检索并标记出处');
+}
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+.venv/
+data/
+.env
+__pycache__/
+*.pyc
+
+# 开发碎屑
+ask.json
+ask_out.json
+audit/
+nitpick_tmp/
+data/nitpick_server_boot.log
+inbox/

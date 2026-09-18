@@ -1,0 +1,121 @@
+"""VideoKB CLI: add / process / ask / export / status."""
+from __future__ import annotations
+
+import argparse
+import json
+
+from .db import connect
+
+
+def _fmt_t(seconds: float) -> str:
+    s = int(seconds or 0)
+    return f"{s // 60:02d}:{s % 60:02d}"
+
+
+def cmd_add(args) -> None:
+    from . import ingest
+    ids = ingest.add(args.target, title=args.title or "")
+    if not ids:
+        print("没有新增（已存在重复项）")
+        return
+    for wid in ids:
+        ingest.process(wid, strategy=args.strategy)
+
+
+def cmd_process(args) -> None:
+    from . import ingest
+    ingest.process(args.work_id, strategy=args.strategy)
+
+
+def cmd_ask(args) -> None:
+    from . import retrieve
+    r = retrieve.ask(args.question, top_k=args.top_k,
+                     use_vector=not args.no_vector, use_lexical=not args.no_lexical)
+    if r["answer"]:
+        print(f"\n💡 {r['answer']}\n")
+    print("来源：")
+    for h in r["hits"]:
+        print(f"  [{h['score']:5.2f}] {h['title']} @ {_fmt_t(h['start_s'])}")
+        print(f"          {h['text'][:100]}...")
+
+
+def cmd_search_only(args) -> None:
+    from . import retrieve
+    for h in retrieve.search(args.query, top_k=args.top_k,
+                             use_vector=not args.no_vector, use_lexical=not args.no_lexical):
+        print(f"[{h['score']:5.2f}] {h['title']} @ {_fmt_t(h['start_s'])}\n  {h['text'][:120]}")
+
+
+def cmd_export(args) -> None:
+    from .export_obsidian import export_all
+    notes = export_all(args.out, work_id=args.work_id)
+    print(f"导出 {len(notes)} 个笔记到 {args.out}")
+    for n in notes:
+        print(f"  {n}")
+
+
+def _strategy_choices():
+    from .chunking import STRATEGIES
+    return list(STRATEGIES)
+
+
+def cmd_status(_args) -> None:
+    conn = connect()
+    rows = conn.execute(
+        "SELECT id, status, title, duration_s, error FROM works ORDER BY id").fetchall()
+    if not rows:
+        print("库为空，先 add 视频")
+        return
+    print(f"{'ID':>4}  {'状态':<12} {'时长':>6}  标题")
+    for r in rows:
+        flag = f"  ⚠ {r['error'][:60]}" if r["error"] else ""
+        print(f"{r['id']:>4}  {r['status']:<12} {_fmt_t(r['duration_s']):>6}  {r['title'][:50]}{flag}")
+    n_chunks = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+    n_kf = conn.execute("SELECT COUNT(*) FROM keyframes").fetchone()[0]
+    print(f"\n共 {len(rows)} 个作品，{n_chunks} 个知识块，{n_kf} 个关键帧")
+
+
+def main() -> None:
+    from .logging_setup import setup_logging
+    setup_logging()
+    ap = argparse.ArgumentParser(prog="videokb", description="视频知识库")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("add", help="导入并处理视频（文件/目录/直链）")
+    p.add_argument("target")
+    p.add_argument("--title", default="")
+    p.add_argument("--strategy", default="full", choices=_strategy_choices())
+    p.set_defaults(fn=cmd_add)
+
+    p = sub.add_parser("process", help="处理已导入的 work（含 error 恢复）")
+    p.add_argument("work_id", type=int)
+    p.add_argument("--strategy", default="full", choices=_strategy_choices())
+    p.set_defaults(fn=cmd_process)
+
+    p = sub.add_parser("ask", help="带来源问答")
+    p.add_argument("question")
+    p.add_argument("--top-k", type=int, default=6)
+    p.add_argument("--no-vector", action="store_true")
+    p.add_argument("--no-lexical", action="store_true")
+    p.set_defaults(fn=cmd_ask)
+
+    p = sub.add_parser("search", help="只检索不生成回答（消融实验用）")
+    p.add_argument("query")
+    p.add_argument("--top-k", type=int, default=8)
+    p.add_argument("--no-vector", action="store_true")
+    p.add_argument("--no-lexical", action="store_true")
+    p.set_defaults(fn=cmd_search_only)
+
+    p = sub.add_parser("export", help="导出 Obsidian 笔记")
+    p.add_argument("--out", required=True, help="输出目录（必填，如 export_notes）")
+    p.add_argument("--work-id", type=int, default=None)
+    p.set_defaults(fn=cmd_export)
+
+    sub.add_parser("status", help="查看库状态").set_defaults(fn=cmd_status)
+
+    args = ap.parse_args()
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()
