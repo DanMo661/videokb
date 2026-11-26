@@ -2,14 +2,14 @@
 
 把视频（口播/教程类）转成可检索、可溯源的本地知识库。双目标：
 1. **工具**：个人日常使用（导入→处理→检索问答→Obsidian 导出）
-2. **论文试验台**：为「时间对齐多证据分块检索」方法实验提供数据与基线（目标 Applied Intelligence，中科院 3 区）
+2. **论文试验台**：为「证据增强分块（evidence-enriched chunking）」检索方法实验提供数据与基线（目标 Applied Intelligence，中科院 3 区）
 
-参考项目：`../抖音视频解析/TokBrain-reference/`（只抄数据模型骨架思路，不抄其合规/配额层）
+参考思路：TokBrain 类视频知识库项目（数据模型骨架思路参考，不涉及其合规/配额层）
 
 ## 命令
 
 ```bash
-cd "D:/Work_Project/ZCodeProject/视频知识库"
+cd <本仓库目录>
 # 软件入口（用户日常用这个）：双击 启动知识库.bat，或：
 ./.venv/Scripts/python.exe -m videokb.server        # 起本地服务 127.0.0.1:8765 并自动开浏览器
 # CLI（脚本/调试用）
