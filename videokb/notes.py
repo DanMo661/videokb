@@ -1,20 +1,18 @@
 """知识卡片层：把视频浓缩成带时间锚的要点卡片，作为检索的主对象。
 
-两层检索的"上层的产物（notes）由本模块生成：
+两层检索的上层产物（notes）由本模块生成：
 - 输入：标题 + 全量带时间戳转写 + 画面文字摘要
 - 输出：3-8 条 {t_s 锚点, point 一句话要点, detail 展开}
-- 模型：glm-4-flash（免费档）
-- 时间锚校验：LLM 给的 t 会越界（实测锚到视频结尾之外），越界锚吸附到
-  关键词最匹配的转写句起点，匹配不上就整卡丢弃——宁可少一张不可假引用
+- 时间锚校验：LLM 给的 t 会越界，越界锚吸附到关键词最匹配的转写句起点，
+  匹配不上就整卡丢弃——宁可少一张不可假引用。
 """
 from __future__ import annotations
 
 import json
 import re
+import time
 
-from .vision import get_client
-
-from .config import TEXT_MODEL
+from . import embedder, llm
 
 PROMPT = (
     "你是知识浓缩器。下面是一个视频的标题、带时间戳的转写和画面文字。"
@@ -26,28 +24,62 @@ PROMPT = (
     "标题：{title}\n\n转写与画面：\n{transcript}"
 )
 
+MAX_GAP_SNAP_S = 15.0
+
 
 def _fmt_t(seconds: float) -> str:
     s = int(seconds)
     return f"{s // 60:02d}:{s % 60:02d}"
 
 
+def _match_segment_index(t_s: float, segs: list[dict]) -> int | None:
+    """Find containing segment [start, end], or nearest segment within MAX_GAP_SNAP_S."""
+    if not segs:
+        return None
+    for idx, seg in enumerate(segs):
+        if seg["start"] <= t_s <= seg["end"]:
+            return idx
+
+    best_idx: int | None = None
+    best_dist = MAX_GAP_SNAP_S + 1.0
+    for idx, seg in enumerate(segs):
+        if t_s < seg["start"]:
+            dist = seg["start"] - t_s
+        else:
+            dist = t_s - seg["end"]
+        if dist < best_dist:
+            best_dist = dist
+            best_idx = idx
+    return best_idx if best_dist <= MAX_GAP_SNAP_S else None
+
+
 def _build_transcript(segs: list[dict], kfs: list[dict], cap: int = 24000) -> str:
-    """带时间戳的转写为主线，画面文字作为行内标注。"""
-    ocr_at = {}
+    """带时间戳的转写为主线，关键帧按区间归属（间隙 <=15s 最近吸附）附着到对应转写段。"""
+    seg_notes: dict[int, list[str]] = {}
     for k in kfs:
-        text = " ｜ ".join(x for x in (k.get("ocr_text"), k.get("visual_desc")) if x)
-        if text:
-            ocr_at[round(k["t_s"])] = text
+        text = " ｜ ".join(
+            part.strip()
+            for part in (k.get("ocr_text"), k.get("visual_desc"))
+            if part and str(part).strip()
+        )
+        if not text:
+            continue
+        idx = _match_segment_index(float(k["t_s"]), segs)
+        if idx is None:
+            continue
+        seg_notes.setdefault(idx, []).append(text)
+
     lines = []
-    for s in segs:
+    for idx, s in enumerate(segs):
         line = f"[{_fmt_t(s['start'])}] {s['text']}"
-        note = ocr_at.get(round(s["start"]))
-        if note:
-            line += f"（画面：{note}）"
+        notes_list = seg_notes.get(idx)
+        if notes_list:
+            deduped = "；".join(dict.fromkeys(notes_list))
+            line += f"（画面：{deduped}）"
         lines.append(line)
+
     out = "\n".join(lines)
-    if len(out) > cap:  # 超长视频保留首尾，中段截断（免费档上下文内消化不了 42 分钟全稿时才触发）
+    if len(out) > cap:  # 超长视频保留首尾，中段截断
         out = out[: cap // 2] + "\n……（中段截断）……\n" + out[-cap // 2:]
     return out
 
@@ -55,21 +87,29 @@ def _build_transcript(segs: list[dict], kfs: list[dict], cap: int = 24000) -> st
 def _parse_cards(raw: str) -> list[dict]:
     raw = raw.strip()
     if raw.startswith("```"):
-        raw = raw.split("```")[1]
-        if raw.startswith("json"):
-            raw = raw[4:]
+        parts = raw.split("```")
+        if len(parts) >= 2:
+            raw = parts[1].removeprefix("json")
+    start = raw.find("[")
+    end = raw.rfind("]")
+    if start >= 0 and end > start:
+        raw = raw[start:end + 1]
     cards = json.loads(raw)
     mark_re = re.compile(r"\[\d+(?:\.\d+)?-\d+(?:\.\d+)?秒\]\s*")
     tag_re = re.compile(r"^(?:语音|画面文字|画面)[:：]\s*")
     out = []
     for c in cards if isinstance(cards, list) else []:
-        try:
-            point = tag_re.sub("", mark_re.sub("", str(c.get("point", "")))).strip()
-            detail = tag_re.sub("", mark_re.sub("", str(c.get("detail", "")))).strip()
-            out.append({"t_s": float(c.get("t", 0)), "point": point, "detail": detail})
-        except Exception:  # noqa: BLE001
+        if not isinstance(c, dict):
             continue
-    return [c for c in out if c["point"]]
+        point = tag_re.sub("", mark_re.sub("", str(c.get("point", "")))).strip()
+        detail = tag_re.sub("", mark_re.sub("", str(c.get("detail", "")))).strip()
+        try:
+            t_val = float(c.get("t", 0))
+        except (TypeError, ValueError):
+            t_val = 0.0
+        if point:
+            out.append({"t_s": t_val, "point": point, "detail": detail})
+    return out
 
 
 def _validate_anchors(cards: list[dict], segs: list[dict], duration: float) -> list[dict]:
@@ -107,27 +147,28 @@ def has_notes(conn, work_id: int) -> bool:
 
 def generate(conn, work_id: int, title: str, segs: list[dict], kfs: list[dict],
              log=print) -> int:
-    """生成并入库一张作品的知识卡片，返回卡片数。"""
-    client = get_client()
-    if not segs or client is None:
+    """生成并入库一张作品的知识卡片，返回卡片数。未配置文本 LLM 时返回 0。"""
+    if not segs or not llm.is_text_configured():
         return 0
     prompt = PROMPT.format(title=title or "（无标题）", transcript=_build_transcript(segs, kfs))
     cards: list[dict] = []
     for attempt in range(3):
         try:
-            resp = client.chat.completions.create(
-                model=TEXT_MODEL,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.2, max_tokens=2000, timeout=180,
+            raw = llm.chat_text(
+                [{"role": "user", "content": prompt}],
+                temperature=0.2,
+                max_tokens=2000,
+                timeout=180.0,
+                max_retries=2,
             )
-            cards = _parse_cards(resp.choices[0].message.content or "")
+            cards = _parse_cards(raw or "")
             if cards:
                 break
         except Exception as e:  # noqa: BLE001
             if attempt == 2:
                 log(f"卡片生成失败: {str(e)[:120]}")
-            import time
-            time.sleep(5 * (attempt + 1))
+            else:
+                time.sleep(2 * (attempt + 1))
     if not cards:
         return 0
     dur_row = conn.execute("SELECT duration_s FROM works WHERE id=?", (work_id,)).fetchone()
@@ -135,7 +176,6 @@ def generate(conn, work_id: int, title: str, segs: list[dict], kfs: list[dict],
     if not cards:
         return 0
     texts = [f"{c['point']}。{c['detail']}" for c in cards]
-    from . import embedder
     vecs = embedder.embed(texts)
     conn.execute("DELETE FROM notes WHERE work_id=?", (work_id,))
     for i, (c, v) in enumerate(zip(cards, vecs)):

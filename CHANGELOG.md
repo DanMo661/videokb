@@ -1,0 +1,21 @@
+# Changelog
+
+## v0.2.0 (2026-12-29)
+
+### Highlights
+- **Zero PyTorch / ONNXRuntime Embedding**: Replaced `sentence-transformers` and `torch` with `fastembed` (`BAAI/bge-small-zh-v1.5` 512-dim ONNX model), keeping vector dimensions 100% compatible with existing `videokb.db` blobs while cutting `.venv` footprint dramatically.
+- **Pure-`httpx` OpenAI-Compatible Client & Zero-Key Mode**: Added `videokb/llm.py` replacing hardcoded Zhipu/`openai` SDK calls. Supports any OpenAI-compatible endpoint, passwordless local Ollama (`localhost` / `127.0.0.1` with proxy bypass), and full Zero-Key pure-local operation (`ingest` completes end-to-end without cloud keys, and `retrieve.ask()` returns readable local search hits + setup guidance).
+- **3-Layer Settings, Web Settings UI & Health API**: Rewrote `videokb/config.py` with `env > data/settings.json > defaults` priority, `VIDEOKB_DATA_DIR` / wheel-safe `DATA_DIR` resolution, `ZHIPU_API_KEY` backward compatibility, API key masking (`get_public_settings`) with mask-preserving `save_settings()`, corrupt JSON backup protection, and removed all personal hardcoded paths. Added `GET /api/health`, `GET /api/settings`, `PUT /api/settings`, `POST /api/settings/test`, and an interactive Settings modal in the Web UI.
+- **Single PriorityQueue Pipeline**: Added `videokb/pipeline.py` (`TaskPipeline`) using a single `queue.PriorityQueue` with deduplication and priority promotion (`HIGH = 0`, `LOW = 1`), eliminating the dual-queue blocking deadlock in `server.py`.
+- **Key Bug Fixes & Security Hardening**:
+  - Fixed `videokb/notes.py` `_build_transcript` so keyframe OCR and visual descriptions attach by segment interval containment (and nearest segment within 15s across pauses) with deduplication, instead of exact `round(t_s) == round(start)` matching.
+  - Hardened `GET /api/media/{work_id}` (regular file + `VIDEO_EXTS` + managed `SOURCES_DIR` checks for non-local entries, and RFC-compliant `416 Range Not Satisfiable` responses) and `POST /api/submit` URL validation.
+  - Hardened `export_obsidian.py` `_slugify()` against trailing dots after truncation and Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`).
+  - Guarded `retrieve.py` vector scoring against mismatched embedding dimensions.
+  - Changed `ingest.process()` default strategy from `"aligned"` to `"full"` (keeping `"aligned"` / `"asr_only"` compatibility in `chunking.py`).
+  - Added early `faster-whisper` availability check in `videokb/transcribe.py` with clear `[whisper]` install hint.
+- **Packaging, Cleanup & Eval Reorganization**:
+  - Added `pyproject.toml` (`videokb` / `videokb-server` entry points, optional extras `[whisper]`, `[dev]`) and slim `requirements.txt`.
+  - Moved evaluation scripts (`run_eval.py`, `harvest_bilibili.py`) into `eval/`, packaged `videokb/static/annotate.html` inside `videokb/static/`, and cleaned up legacy scripts and scratch artifacts.
+  - Added `videokb serve` subcommand, `--version` flag, and port-conflict probing in `videokb/cli.py` / `videokb/server.py`.
+  - Added isolated `pytest` suite under `tests/`.

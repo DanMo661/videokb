@@ -1,9 +1,9 @@
 """消融实验跑批：分块策略 × 检索配置 → 检索指标。
 
 用法:
-  python scripts/run_eval.py                          # 全部策略×全部检索配置（含 pilot 数据时加 --include-pilot）
-  python scripts/run_eval.py --strategies aligned     # 只跑一个分块策略
-  python scripts/run_eval.py --retrieval both,vector  # 只跑部分检索配置
+  python eval/run_eval.py                          # 全部策略×全部检索配置（含 pilot 数据时加 --include-pilot）
+  python eval/run_eval.py --strategies full        # 只跑一个分块策略
+  python eval/run_eval.py --retrieval both,vector  # 只跑部分检索配置
 输出:
   data/eval/runs/<runid>.json（配置+逐 query 结果+聚合指标，可复现）
 
@@ -22,14 +22,16 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # scripts/ 直跑时找回 videokb 包
-from videokb import chunking, embedder, retrieve
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # eval/ 直跑时找回 videokb 包
+from videokb import chunking, config, db, embedder, retrieve
 
-BASE = Path(__file__).resolve().parents[1]
-MAIN_DB = BASE / "data" / "videokb.db"
-EVAL_DIR = BASE / "data" / "eval"
-RUNS_DIR = EVAL_DIR / "runs"
-QUERIES_FILE = EVAL_DIR / "queries.jsonl"
+
+def _main_db() -> Path:
+    return config.get_path("DB_PATH")
+
+
+def _eval_dir() -> Path:
+    return config.get_path("DATA_DIR") / "eval"
 
 STRATEGIES = ("full", "asr", "asr+ocr", "asr+visual", "asr+ts", "uniform")
 RETRIEVALS = {"both": (True, True), "vector": (True, False), "lexical": (False, True)}
@@ -38,7 +40,7 @@ RECALL_KS = (1, 5)
 
 
 def _main_fingerprint():
-    c = sqlite3.connect(MAIN_DB)
+    c = db.connect(_main_db())
     fp = (c.execute("SELECT COUNT(*) FROM works WHERE status='done'").fetchone()[0],
           c.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
     c.close()
@@ -47,7 +49,9 @@ def _main_fingerprint():
 
 def build_eval_db(strategy: str, force: bool = False) -> Path:
     """按策略重建一份独立分块库（不动主库）。带指纹校验：主库变了自动重建（P0-5 缓存污染教训）。"""
-    out = EVAL_DIR / f"chunks_{strategy}.sqlite"
+    eval_dir = _eval_dir()
+    main_db = _main_db()
+    out = eval_dir / f"chunks_{strategy}.sqlite"
     fp = _main_fingerprint()
     if out.exists() and not force:
         check = sqlite3.connect(out)
@@ -59,9 +63,9 @@ def build_eval_db(strategy: str, force: bool = False) -> Path:
         if row == fp:
             return out
         out.unlink()  # 指纹不匹配，强制重建
-    EVAL_DIR.mkdir(parents=True, exist_ok=True)
+    eval_dir.mkdir(parents=True, exist_ok=True)
     ev = sqlite3.connect(out)
-    ev.execute("ATTACH DATABASE ? AS m", (str(MAIN_DB),))
+    ev.execute("ATTACH DATABASE ? AS m", (str(main_db),))
     ev.execute("CREATE TABLE works AS SELECT id,status,title,source_ref,duration_s FROM m.works")
     ev.execute("CREATE TABLE segments AS SELECT work_id,idx,start_s,end_s,text FROM m.segments")
     ev.execute("CREATE TABLE keyframes AS SELECT work_id,t_s,path,ocr_text,visual_desc FROM m.keyframes")
@@ -95,9 +99,10 @@ def build_eval_db(strategy: str, force: bool = False) -> Path:
 
 
 def load_queries(include_pilot: bool):
-    if not QUERIES_FILE.exists():
-        raise SystemExit(f"评测集不存在: {QUERIES_FILE}（先去 /static/annotate.html 标注）")
-    items = [json.loads(l) for l in QUERIES_FILE.read_text(encoding="utf-8").splitlines() if l.strip()]
+    queries_file = _eval_dir() / "queries.jsonl"
+    if not queries_file.exists():
+        raise SystemExit(f"评测集不存在: {queries_file}（先去 /static/annotate.html 标注）")
+    items = [json.loads(l) for l in queries_file.read_text(encoding="utf-8").splitlines() if l.strip()]
     if not include_pilot:
         items = [it for it in items if it.get("source") == "human"]
     if not items:
@@ -137,8 +142,7 @@ def main() -> None:
     n_human = sum(1 for q in queries if q.get("source") == "human")
     print(f"评测集: {len(queries)} 条（human {n_human} / pilot {len(queries) - n_human}）")
 
-    conn = sqlite3.connect(MAIN_DB)
-    conn.row_factory = sqlite3.Row
+    conn = db.connect(_main_db())
     corpus = {"works": conn.execute("SELECT COUNT(*) FROM works WHERE status='done'").fetchone()[0],
               "chunks": conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]}
     conn.close()
@@ -207,8 +211,9 @@ def main() -> None:
                   f"goldCov@10={agg['gold_coverage@10']:.3f}")
         ev.close()
 
-    RUNS_DIR.mkdir(parents=True, exist_ok=True)
-    out = RUNS_DIR / f"run_{run_id}.json"
+    runs_dir = _eval_dir() / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    out = runs_dir / f"run_{run_id}.json"
     out.write_text(json.dumps({
         "run_id": run_id, "timestamp": datetime.now().isoformat(),
         "corpus": corpus, "n_queries": len(queries),

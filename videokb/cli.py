@@ -1,9 +1,10 @@
-"""VideoKB CLI: add / process / ask / export / status."""
+"""VideoKB CLI: add / process / ask / search / export / status / serve."""
 from __future__ import annotations
 
 import argparse
-import json
+import sys
 
+from . import __version__, config
 from .db import connect
 
 
@@ -29,10 +30,14 @@ def cmd_process(args) -> None:
 
 def cmd_ask(args) -> None:
     from . import retrieve
-    r = retrieve.ask(args.question, top_k=args.top_k,
-                     use_vector=not args.no_vector, use_lexical=not args.no_lexical)
+    r = retrieve.ask(
+        args.question,
+        top_k=args.top_k,
+        use_vector=not args.no_vector,
+        use_lexical=not args.no_lexical,
+    )
     if r["answer"]:
-        print(f"\n💡 {r['answer']}\n")
+        print(f"\n{r['answer']}\n")
     print("来源：")
     for h in r["hits"]:
         print(f"  [{h['score']:5.2f}] {h['title']} @ {_fmt_t(h['start_s'])}")
@@ -41,17 +46,27 @@ def cmd_ask(args) -> None:
 
 def cmd_search_only(args) -> None:
     from . import retrieve
-    for h in retrieve.search(args.query, top_k=args.top_k,
-                             use_vector=not args.no_vector, use_lexical=not args.no_lexical):
+    for h in retrieve.search(
+        args.query,
+        top_k=args.top_k,
+        use_vector=not args.no_vector,
+        use_lexical=not args.no_lexical,
+    ):
         print(f"[{h['score']:5.2f}] {h['title']} @ {_fmt_t(h['start_s'])}\n  {h['text'][:120]}")
 
 
 def cmd_export(args) -> None:
     from .export_obsidian import export_all
-    notes = export_all(args.out, work_id=args.work_id)
-    print(f"导出 {len(notes)} 个笔记到 {args.out}")
+    out_dir = args.out or config.load_settings()["export_dir"]
+    notes = export_all(out_dir, work_id=args.work_id)
+    print(f"导出 {len(notes)} 个笔记到 {out_dir}")
     for n in notes:
         print(f"  {n}")
+
+
+def cmd_serve(args) -> None:
+    from . import server
+    server.main(host=args.host, port=args.port, open_browser=not args.no_browser)
 
 
 def _strategy_choices():
@@ -62,13 +77,14 @@ def _strategy_choices():
 def cmd_status(_args) -> None:
     conn = connect()
     rows = conn.execute(
-        "SELECT id, status, title, duration_s, error FROM works ORDER BY id").fetchall()
+        "SELECT id, status, title, duration_s, error FROM works ORDER BY id"
+    ).fetchall()
     if not rows:
         print("库为空，先 add 视频")
         return
     print(f"{'ID':>4}  {'状态':<12} {'时长':>6}  标题")
     for r in rows:
-        flag = f"  ⚠ {r['error'][:60]}" if r["error"] else ""
+        flag = f"  ! {r['error'][:60]}" if r["error"] else ""
         print(f"{r['id']:>4}  {r['status']:<12} {_fmt_t(r['duration_s']):>6}  {r['title'][:50]}{flag}")
     n_chunks = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
     n_kf = conn.execute("SELECT COUNT(*) FROM keyframes").fetchone()[0]
@@ -79,6 +95,7 @@ def main() -> None:
     from .logging_setup import setup_logging
     setup_logging()
     ap = argparse.ArgumentParser(prog="videokb", description="视频知识库")
+    ap.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("add", help="导入并处理视频（文件/目录/直链）")
@@ -107,14 +124,24 @@ def main() -> None:
     p.set_defaults(fn=cmd_search_only)
 
     p = sub.add_parser("export", help="导出 Obsidian 笔记")
-    p.add_argument("--out", required=True, help="输出目录（必填，如 export_notes）")
+    p.add_argument("--out", default=None, help="输出目录（默认使用配置中的 export_dir）")
     p.add_argument("--work-id", type=int, default=None)
     p.set_defaults(fn=cmd_export)
+
+    p = sub.add_parser("serve", help="启动本地 Web 服务")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true", help="启动时不自动打开浏览器")
+    p.set_defaults(fn=cmd_serve)
 
     sub.add_parser("status", help="查看库状态").set_defaults(fn=cmd_status)
 
     args = ap.parse_args()
-    args.fn(args)
+    try:
+        args.fn(args)
+    except (RuntimeError, ValueError, OSError) as exc:
+        print(f"错误: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

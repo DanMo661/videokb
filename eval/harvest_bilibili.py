@@ -1,15 +1,15 @@
 """B站语料采集：按领域搜索热门短视频并提交 VideoKB 队列。
 
 用法:
-  python scripts/harvest_bilibili.py --dry        # 只看会选哪些，不提交
-  python scripts/harvest_bilibili.py              # 搜索并提交
-  python scripts/harvest_bilibili.py --per-domain 4
+  python eval/harvest_bilibili.py --dry        # 只看会选哪些，不提交
+  python eval/harvest_bilibili.py              # 搜索并提交
+  python eval/harvest_bilibili.py --per-domain 4
 """
 from __future__ import annotations
 
 import argparse
 import re
-import sqlite3
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -17,7 +17,9 @@ from pathlib import Path
 import httpx
 
 BASE = Path(__file__).resolve().parents[1]
-DB = BASE / "data" / "videokb.db"
+sys.path.insert(0, str(BASE))
+from videokb import config, db
+
 SERVER = "http://127.0.0.1:8765"
 
 HEADERS = {
@@ -32,7 +34,7 @@ DOMAINS = {
     "科普": ["物理科普", "人工智能", "心理学", "天文学", "经济学", "生物科普", "历史科普", "数学"],
 }
 DUR_MIN, DUR_MAX = 180, 720   # 3-12 分钟：口播知识区甜区，处理也快
-SKIP_RE = re.compile(r"实况|剪辑|混剪|动画|漫画|电视剧|电影|开箱|测评| vlog |盘点|鉴定|有感|打脸|反应视频", re.I)
+SKIP_RE = re.compile(r"实况|剪辑|混剪|动画|漫画|电视剧|电影|开箱|测评| vlog |盘点|鉴定|有感|打脸|反应视频", re.IGNORECASE)
 
 
 def dur_seconds(raw) -> int:
@@ -58,10 +60,12 @@ def search(client: httpx.Client, keyword: str) -> list[dict]:
 
 def search_retry(keyword: str) -> list[dict]:
     """空结果大概率是风控抽风，换个 buvid3 再试一次。"""
-    rows = search(httpx.Client(headers=HEADERS, cookies={"buvid3": uuid.uuid4().hex}), keyword)
+    with httpx.Client(headers=HEADERS, cookies={"buvid3": uuid.uuid4().hex}) as client:
+        rows = search(client, keyword)
     if not rows:
         time.sleep(1.5)
-        rows = search(httpx.Client(headers=HEADERS, cookies={"buvid3": uuid.uuid4().hex}), keyword)
+        with httpx.Client(headers=HEADERS, cookies={"buvid3": uuid.uuid4().hex}) as client:
+            rows = search(client, keyword)
     return rows
 
 
@@ -109,22 +113,25 @@ def main() -> None:
         print("没选到任何视频（接口异常或过滤全杀），退出")
         return
 
-    existing = {r[0] for r in sqlite3.connect(DB).execute("SELECT source_ref FROM works")}
+    conn = db.connect(config.get_path("DB_PATH"))
+    existing = {r[0] for r in conn.execute("SELECT source_ref FROM works")}
+    conn.close()
     queued = 0
-    for domain, bvid, title, dur in picked:
-        url = f"https://www.bilibili.com/video/{bvid}"
-        flag = f"[{domain}] {dur // 60}:{dur % 60:02d}"
-        if url in existing:
-            print(f"跳过（已在库）{flag} {title[:40]}")
-            continue
-        if args.dry:
-            print(f"将提交 {flag} {title[:40]}  {url}")
-            continue
-        r = httpx.post(SERVER + "/api/submit", json={"text": f"{title} {url}"}, timeout=15)
-        ok = r.json().get("ok")
-        print(f"{'已提交' if ok else '提交失败'} {flag} {title[:40]}")
-        queued += bool(ok)
-        time.sleep(0.5)
+    with httpx.Client(trust_env=False, timeout=15) as local_client:
+        for domain, bvid, title, dur in picked:
+            url = f"https://www.bilibili.com/video/{bvid}"
+            flag = f"[{domain}] {dur // 60}:{dur % 60:02d}"
+            if url in existing:
+                print(f"跳过（已在库）{flag} {title[:40]}")
+                continue
+            if args.dry:
+                print(f"将提交 {flag} {title[:40]}  {url}")
+                continue
+            r = local_client.post(SERVER + "/api/submit", json={"text": f"{title} {url}"})
+            ok = r.json().get("ok")
+            print(f"{'已提交' if ok else '提交失败'} {flag} {title[:40]}")
+            queued += bool(ok)
+            time.sleep(0.5)
     print(f"\n合计提交 {queued} 个（候选 {len(picked)}）")
 
 

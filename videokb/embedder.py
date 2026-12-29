@@ -1,31 +1,68 @@
-"""Local Chinese embeddings via bge-small-zh-v1.5 (sentence-transformers)."""
+"""Embeddings via fastembed (ONNXRuntime, zero PyTorch) or OpenAI-compatible API."""
 from __future__ import annotations
+
+import os
+import sys
+from typing import Any
 
 import numpy as np
 
-from .config import EMBED_MODEL, MODELS_DIR
+from . import config, llm
 
 QUERY_PREFIX = "为这个句子生成表示以用于检索相关文章："
 
-_model = None
+_model: Any = None
+_model_key: tuple[str, str] | None = None
+
+
+def _ensure_hf_endpoint() -> None:
+    os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    # Sync if huggingface_hub was imported before HF_ENDPOINT was set
+    hfc = sys.modules.get("huggingface_hub.constants")
+    if hfc is not None and os.environ.get("HF_ENDPOINT"):
+        hfc.ENDPOINT = os.environ["HF_ENDPOINT"]
 
 
 def get_model():
-    global _model
-    if _model is None:
-        # 离线/镜像策略由 config.py 在所有 HF import 之前统一设定
-        from sentence_transformers import SentenceTransformer
-        _model = SentenceTransformer(EMBED_MODEL, cache_folder=str(MODELS_DIR))
+    global _model, _model_key
+    settings = config.load_settings()
+    model_name = settings["embed_model"] or config.EMBED_MODEL
+    models_dir = config.get_path("MODELS_DIR")
+    models_dir.mkdir(parents=True, exist_ok=True)
+    key = (model_name, str(models_dir))
+
+    if _model is not None and _model_key == key:
+        return _model
+
+    _ensure_hf_endpoint()
+    from fastembed import TextEmbedding
+
+    _model = TextEmbedding(model_name=model_name, cache_dir=str(models_dir))
+    _model_key = key
     return _model
+
+
+def _l2_normalize(vecs: np.ndarray) -> np.ndarray:
+    if vecs.size == 0:
+        return vecs.astype(np.float32)
+    norms = np.linalg.norm(vecs, axis=1, keepdims=True)
+    return (vecs / np.maximum(norms, 1e-12)).astype(np.float32)
 
 
 def embed(texts: list[str], is_query: bool = False) -> np.ndarray:
     """L2-normalized float32 embeddings, shape (n, dim)."""
-    if is_query:
-        texts = [QUERY_PREFIX + t for t in texts]
-    vecs = get_model().encode(texts, batch_size=32,
-                              normalize_embeddings=True, show_progress_bar=False)
-    return np.asarray(vecs, dtype=np.float32)
+    if not texts:
+        return np.zeros((0, 0), dtype=np.float32)
+    inputs = [QUERY_PREFIX + t for t in texts] if is_query else list(texts)
+    settings = config.load_settings()
+    if settings.get("embed_mode") == "api":
+        raw = llm.embed_api(inputs, settings=settings)
+        return _l2_normalize(np.asarray(raw, dtype=np.float32))
+
+    model = get_model()
+    vecs = list(model.embed(inputs, batch_size=32))
+    return _l2_normalize(np.asarray(vecs, dtype=np.float32))
 
 
 def to_blob(vec: np.ndarray) -> bytes:

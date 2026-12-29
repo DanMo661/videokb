@@ -15,10 +15,23 @@ def _fmt_t(seconds: float) -> str:
     return f"{s // 60:02d}:{s % 60:02d}"
 
 
+_WIN_RESERVED = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
+
+
 def _slugify(text: str, limit: int = 40) -> str:
-    """标题转安全文件名（/ \\ : 等在 Windows 里是路径分隔或非法字符，work 36 的教训）。"""
-    s = re.sub(r'[\\/:*?"<>|]+', "_", text).strip()
-    return (s[:limit] or "untitled").rstrip("._ ")
+    """标题转安全文件名，处理非法/控制字符、截断尾点空格及 Windows 保留设备名。"""
+    s = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", text).strip().rstrip("._ ")
+    s = s[:limit].rstrip("._ ")
+    if not s:
+        s = "untitled"
+    stem = s.split(".", 1)[0].upper()
+    if stem in _WIN_RESERVED:
+        s = f"_{s}"
+    return s
 
 
 def export_all(out_dir: str | Path, work_id: int | None = None) -> list[Path]:
@@ -51,13 +64,15 @@ def _export_work(conn: sqlite3.Connection, w: sqlite3.Row, out: Path) -> Path:
 
     summary = json.loads(w["summary"]) if w["summary"] else {}
     tags = summary.get("tags", [])
+    title_yaml = json.dumps(str(w["title"] or ""), ensure_ascii=False)
+    source_yaml = json.dumps(str(w["source_ref"] or ""), ensure_ascii=False)
     lines = [
         "---",
-        f'title: "{w["title"]}"',
-        f'source: "{w["source_ref"]}"',
+        f"title: {title_yaml}",
+        f"source: {source_yaml}",
         f'duration: "{_fmt_t(w["duration_s"] or 0)}"',
         f'processed: "{w["updated_at"]}"',
-        f'tags: {json.dumps(tags, ensure_ascii=False)}',
+        f"tags: {json.dumps(tags, ensure_ascii=False)}",
         "---",
         "",
         f"# {w['title']}",

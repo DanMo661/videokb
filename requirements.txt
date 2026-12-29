@@ -1,0 +1,15 @@
+# VideoKB v0.2.0 core dependencies (no PyTorch / sentence-transformers)
+fastapi>=0.115
+uvicorn>=0.30
+httpx>=0.27
+pydantic>=2.7
+numpy>=1.26
+pillow>=10.0
+imageio-ffmpeg>=0.5
+yt-dlp>=2024.10
+fastembed>=0.4
+
+# Optional extras (install via pyproject.toml extras, e.g. pip install -e ".[whisper,dev]"):
+# faster-whisper>=1.0        # [whisper] local ASR transcription
+# pytest>=8.0                # [dev] test runner
+# ruff>=0.6                  # [dev] linter

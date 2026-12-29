@@ -24,9 +24,9 @@ tailwind.config = {
 }
 </script>
 <style>
-  html { background: #F6F6F4; } /* JIT 未就绪时的兜底底色 */
+  html { background: #F6F6F4; }
   body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
-  :where(button, a, input, textarea, [tabindex]):focus-visible {
+  :where(button, a, input, textarea, select, [tabindex]):focus-visible {
     outline: 2px solid #2563EB; outline-offset: 2px; border-radius: 6px; }
   ::selection { background: #2563EB; color: #fff; }
   ::placeholder { color: #A8A29E; }
@@ -67,6 +67,9 @@ tailwind.config = {
     <a href="/static/annotate.html" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
       标注</a>
+    <button type="button" onclick="openSettings()" class="w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] active:translate-y-px transition-colors cursor-pointer text-left">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1.03 1.44 1.13H21a2 2 0 1 1 0 4h-.09c-.65.1-1.18.53-1.51 1.07Z"/></svg>
+      设置</button>
   </nav>
 
   <div class="mt-auto">
@@ -74,7 +77,7 @@ tailwind.config = {
       <div class="text-[11px] text-railfg/80">处理队列</div>
       <div id="queueCard" class="mt-2 text-[13px] text-railfg leading-snug">–</div>
     </div>
-    <div class="mt-3 px-1 text-[11px] text-railfg/70 font-mono">127.0.0.1:8765</div>
+    <div id="hostPort" class="mt-3 px-1 text-[11px] text-railfg/70 font-mono">–</div>
   </div>
 </aside>
 
@@ -85,6 +88,7 @@ tailwind.config = {
   </div>
   <span class="font-semibold tracking-tight">VideoKB</span>
   <span id="queueBadge" class="ml-auto text-xs text-mutefg">–</span>
+  <button type="button" onclick="openSettings()" class="rounded-lg border border-line px-2.5 h-7 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">设置</button>
 </div>
 
 <main class="lg:ml-56">
@@ -96,7 +100,10 @@ tailwind.config = {
         <h1 class="text-[22px] font-semibold tracking-tight leading-tight">工作台</h1>
         <p class="text-[13px] text-mutefg mt-1">把视频变成可检索、可溯源的知识</p>
       </div>
-      <span id="queueBadgeDesktop" class="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-xs text-mutefg">–</span>
+      <div class="flex items-center gap-2">
+        <span id="modeBadge" class="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-xs text-mutefg">–</span>
+        <span id="queueBadgeDesktop" class="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-xs text-mutefg">–</span>
+      </div>
     </div>
 
     <section class="card rounded-2xl bg-card border border-line shadow-card grid grid-cols-2 md:grid-cols-5 divide-y md:divide-y-0 divide-line md:divide-x mb-7" aria-label="统计">
@@ -132,7 +139,7 @@ tailwind.config = {
         </div>
         <textarea id="links" rows="5"
           class="w-full rounded-xl border border-line bg-canvas/60 px-3.5 py-3 text-sm leading-relaxed resize-y transition-colors focus:border-accent"
-          placeholder="粘贴链接，一行一条或混在分享文案里。&#10;· B站 / 视频直链 → 自动下载入库&#10;· 抖音链接 → 入队，请到对话里说「解析抖音队列」"></textarea>
+          placeholder="粘贴视频链接，一行一条或混在分享文案里。&#10;· B站 / 视频直链 → 自动下载入库&#10;· 抖音链接 → 登记为待解析状态（需先补入直链或放入 inbox/ 本地导入）"></textarea>
         <div class="mt-4 flex flex-wrap items-center gap-2.5">
           <button id="btnSubmit" onclick="submitLinks()"
             class="inline-flex items-center gap-1.5 rounded-lg bg-accent text-white px-4 h-9 text-sm font-medium hover:bg-blue-700 active:bg-blue-800 active:translate-y-px transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait">
@@ -159,7 +166,7 @@ tailwind.config = {
           <button onclick="ask()"
             class="rounded-lg bg-fg text-white px-4 h-9 text-sm font-medium hover:bg-fg/85 active:translate-y-px transition-colors cursor-pointer">问</button>
         </div>
-        <p class="mt-2.5 text-xs text-mutefg">回答附可回源的时间戳。试试问：<button onclick="document.getElementById('question').value='黄仁勋怎么看 token 经济？';ask()" class="text-accent hover:underline cursor-pointer">黄仁勋怎么看 token 经济？</button></p>
+        <p class="mt-2.5 text-xs text-mutefg">回答附带视频出处与时间戳；未配置大模型时自动返回纯本地检索结果。</p>
         <div id="askOut" class="mt-4"></div>
       </section>
     </div>
@@ -205,6 +212,89 @@ tailwind.config = {
   </div>
 </main>
 
+<!-- 设置弹窗 -->
+<div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-card border border-line shadow-2xl p-6">
+    <div class="flex items-center gap-2 pb-4 border-b border-line">
+      <h2 id="settingsTitle" class="text-base font-semibold tracking-tight">系统设置</h2>
+      <span class="text-xs text-mutefg">环境变量优先于此处配置 · 留空密钥即纯本地模式</span>
+      <button type="button" onclick="closeSettings()" class="ml-auto rounded-lg px-2.5 h-8 text-xs text-mutefg hover:bg-canvas active:translate-y-px cursor-pointer">关闭</button>
+    </div>
+
+    <div class="mt-4 space-y-5 text-xs">
+      <div class="rounded-xl border border-line p-4 space-y-3">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-sm">文本大模型</span>
+          <span class="text-mutefg">总结、知识卡片与问答归纳</span>
+          <button type="button" onclick="testConn('text')" class="ml-auto rounded-lg border border-line px-2.5 h-7 font-medium hover:bg-canvas active:translate-y-px cursor-pointer">测试连通</button>
+        </div>
+        <div class="grid sm:grid-cols-3 gap-2.5">
+          <input id="cfg_text_base_url" placeholder="Base URL（如 http://localhost:11434/v1）" class="sm:col-span-2 rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+          <input id="cfg_text_model" placeholder="模型名（如 qwen2.5:7b）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+        </div>
+        <input id="cfg_text_api_key" type="text" autocomplete="off" placeholder="API Key（本地 Ollama 可留空；若显示 **** 表示已配置）" class="w-full rounded-lg border border-line bg-canvas/60 px-3 h-8 font-mono focus:border-accent">
+        <div id="test_res_text" class="text-mutefg"></div>
+      </div>
+
+      <div class="rounded-xl border border-line p-4 space-y-3">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-sm">视觉理解模型</span>
+          <span class="text-mutefg">关键帧 OCR 与画面描述（留空 URL/Key 时复用文本配置）</span>
+          <button type="button" onclick="testConn('vision')" class="ml-auto rounded-lg border border-line px-2.5 h-7 font-medium hover:bg-canvas active:translate-y-px cursor-pointer">测试连通</button>
+        </div>
+        <div class="grid sm:grid-cols-3 gap-2.5">
+          <input id="cfg_vision_base_url" placeholder="Vision Base URL（可选）" class="sm:col-span-2 rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+          <input id="cfg_vision_model" placeholder="视觉模型名（如 glm-4.6v-flash）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+        </div>
+        <input id="cfg_vision_api_key" type="text" autocomplete="off" placeholder="Vision API Key（可选）" class="w-full rounded-lg border border-line bg-canvas/60 px-3 h-8 font-mono focus:border-accent">
+        <div id="test_res_vision" class="text-mutefg"></div>
+      </div>
+
+      <div class="rounded-xl border border-line p-4 space-y-3">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-sm">向量嵌入</span>
+          <span class="text-mutefg">默认本地 ONNXRuntime（零 PyTorch）</span>
+          <button type="button" onclick="testConn('embed')" class="ml-auto rounded-lg border border-line px-2.5 h-7 font-medium hover:bg-canvas active:translate-y-px cursor-pointer">测试嵌入</button>
+        </div>
+        <div class="grid sm:grid-cols-3 gap-2.5">
+          <select id="cfg_embed_mode" class="rounded-lg border border-line bg-card px-2.5 h-8 cursor-pointer">
+            <option value="local">local（本地 fastembed）</option>
+            <option value="api">api（OpenAI 兼容）</option>
+          </select>
+          <input id="cfg_embed_model" placeholder="嵌入模型（BAAI/bge-small-zh-v1.5）" class="sm:col-span-2 rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+        </div>
+        <div class="grid sm:grid-cols-2 gap-2.5">
+          <input id="cfg_embed_base_url" placeholder="Embed Base URL（仅 api 模式）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+          <input id="cfg_embed_api_key" type="text" autocomplete="off" placeholder="Embed API Key（仅 api 模式）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 font-mono focus:border-accent">
+        </div>
+        <div id="test_res_embed" class="text-mutefg"></div>
+      </div>
+
+      <div class="rounded-xl border border-line p-4 grid sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-mutefg mb-1" for="cfg_whisper_model">Whisper 模型</label>
+          <select id="cfg_whisper_model" class="w-full rounded-lg border border-line bg-card px-2.5 h-8 cursor-pointer">
+            <option value="tiny">tiny</option>
+            <option value="base">base</option>
+            <option value="small">small</option>
+            <option value="medium">medium</option>
+            <option value="large-v3">large-v3</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-mutefg mb-1" for="cfg_export_dir">默认 Obsidian 导出目录</label>
+          <input id="cfg_export_dir" placeholder="留空则恢复默认 data/export" class="w-full rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-5 flex items-center justify-end gap-2.5 pt-4 border-t border-line">
+      <button type="button" onclick="closeSettings()" class="rounded-lg border border-line px-4 h-9 text-sm font-medium hover:bg-canvas active:translate-y-px cursor-pointer">取消</button>
+      <button type="button" onclick="saveSettingsForm()" class="rounded-lg bg-accent text-white px-4 h-9 text-sm font-medium hover:bg-blue-700 active:translate-y-px cursor-pointer">保存设置</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" role="status"
   class="fixed right-6 bottom-6 z-50 hidden rounded-lg bg-fg text-white text-sm px-4 py-2.5 shadow-xl"></div>
 
@@ -232,6 +322,95 @@ const badge = (s, running) => {
   const [t, d, cls] = BADGES[s] || [s, dot('bg-stone-400'), 'text-mutefg'];
   return `<span class="inline-flex items-center gap-1.5 whitespace-nowrap text-xs ${cls}">${d}${t}</span>`;
 };
+
+$('#hostPort').textContent = window.location.host || '127.0.0.1:8765';
+
+const SETTING_KEYS = [
+  'text_base_url', 'text_api_key', 'text_model',
+  'vision_base_url', 'vision_api_key', 'vision_model',
+  'embed_mode', 'embed_model', 'embed_base_url', 'embed_api_key',
+  'whisper_model', 'export_dir',
+];
+
+let defaultExportDir = 'data/export';
+async function loadSettingsState() {
+  try {
+    const r = await (await fetch('/api/settings')).json();
+    if (r.settings && r.settings.export_dir) defaultExportDir = r.settings.export_dir;
+    const modeOk = r.text_configured || r.vision_configured;
+    $('#modeBadge').innerHTML = modeOk
+      ? `${dot('bg-emerald-500')} 模型已配置`
+      : `${dot('bg-stone-400')} 纯本地 Zero-Key 模式`;
+    return r;
+  } catch (e) { return null; }
+}
+
+async function openSettings() {
+  ['text', 'vision', 'embed'].forEach(k => { $('#test_res_' + k).textContent = ''; });
+  const r = await loadSettingsState();
+  if (r && r.settings) {
+    SETTING_KEYS.forEach(k => {
+      const el = $('#cfg_' + k);
+      if (el) el.value = r.settings[k] || '';
+    });
+  }
+  $('#settingsModal').classList.remove('hidden');
+}
+function closeSettings() { $('#settingsModal').classList.add('hidden'); }
+$('#settingsModal').addEventListener('click', e => { if (e.target === $('#settingsModal')) closeSettings(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#settingsModal').classList.contains('hidden')) closeSettings(); });
+
+function collectSettingsPatch() {
+  const patch = {};
+  SETTING_KEYS.forEach(k => {
+    const el = $('#cfg_' + k);
+    if (el) patch[k] = el.value.trim();
+  });
+  return patch;
+}
+
+async function saveSettingsForm() {
+  try {
+    const resp = await fetch('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(collectSettingsPatch()),
+    });
+    const r = await resp.json();
+    if (r.ok) {
+      if (r.settings && r.settings.export_dir) {
+        defaultExportDir = r.settings.export_dir;
+        localStorage.setItem('vkExportDir', r.settings.export_dir);
+      } else {
+        localStorage.removeItem('vkExportDir');
+      }
+      const envKeys = r.env_overridden || [];
+      toast(envKeys.length ? `设置已保存（环境变量正覆盖: ${envKeys.join(', ')}）` : '设置已保存');
+      closeSettings();
+      loadSettingsState();
+    } else {
+      toast(r.message || '保存失败');
+    }
+  } catch (e) { toast('保存失败：' + e); }
+}
+
+async function testConn(kind) {
+  const box = $('#test_res_' + kind);
+  box.className = 'text-mutefg';
+  box.textContent = '探测中…';
+  try {
+    const r = await (await fetch('/api/settings/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind, overrides: collectSettingsPatch() }),
+    })).json();
+    box.className = r.ok ? 'text-emerald-600' : 'text-danger';
+    box.textContent = r.message || (r.ok ? '连接成功' : '连接失败');
+  } catch (e) {
+    box.className = 'text-danger';
+    box.textContent = '请求失败：' + e;
+  }
+}
 
 async function submitLinks() {
   const text = $('#links').value.trim();
@@ -277,14 +456,14 @@ async function ask() {
          <div class="min-w-0 text-xs leading-relaxed"><span class="text-fg font-medium">${esc(h.title)}</span>
          <div class="text-mutefg mt-0.5">${esc(h.text.slice(0, 110))}</div></div></div>`).join('');
     $('#askOut').innerHTML = (r.answer
-      ? `<div class="rounded-xl border border-line bg-canvas/50 px-3.5 py-3 text-sm leading-relaxed">${ans}</div>` : '')
+      ? `<div class="rounded-xl border border-line bg-canvas/50 px-3.5 py-3 text-sm leading-relaxed whitespace-pre-line">${ans}</div>` : '')
       + (cards ? `<div class="mt-3 space-y-1.5">${cards}</div>` : '')
       + (hits ? `<div class="mt-3"><div class="text-[11px] text-mutefg mb-1">引用片段</div>${hits}</div>` : '');
   } catch (e) { $('#askOut').innerHTML = `<div class="text-xs text-danger">问讯失败：${esc(String(e))}</div>`; }
 }
 async function retry(id) { await fetch(`/api/retry/${id}`, { method: 'POST' }); toast('已重新排队'); refresh(); }
 async function exportObsidian() {
-  const def = localStorage.getItem('vkExportDir') || 'D:\\Apps\\Obsidian\\Data\\KnowledgeCage\\VideoKB导出';
+  const def = localStorage.getItem('vkExportDir') || defaultExportDir;
   const out = prompt('导出到哪个文件夹？（Obsidian 库内目录）', def);
   if (!out) return;
   localStorage.setItem('vkExportDir', out);
@@ -362,7 +541,7 @@ async function pollLog() {
     if (atBottom) el.scrollTop = el.scrollHeight;
   } catch (e) {}
 }
-refresh(); pollLog();
+loadSettingsState(); refresh(); pollLog();
 setInterval(refresh, 3000); setInterval(pollLog, 2500);
 </script>
 </body>

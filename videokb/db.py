@@ -1,21 +1,21 @@
-"""SQLite storage. 4 tables: works / keyframes / chunks / queries."""
+"""SQLite storage: works / keyframes / chunks / segments / queries / notes."""
 from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
 
-from .config import DB_PATH
+from . import config
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS works (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    source_type TEXT NOT NULL,            -- 'file' | 'url'
+    source_type TEXT NOT NULL,            -- 'file' | 'url' | 'douyin_link'
     source_ref TEXT NOT NULL UNIQUE,      -- original path or http url
     file_path TEXT,                       -- local playable path (set after download for urls)
     title TEXT DEFAULT '',
     author TEXT DEFAULT '',
     duration_s REAL DEFAULT 0,
-    status TEXT DEFAULT 'new',            -- new/transcribed/keyed/visioned/chunked/done/error
+    status TEXT DEFAULT 'new',            -- pending_link/new/transcribed/keyed/visioned/chunked/done/error
     error TEXT,
     summary TEXT,                         -- JSON: {one_sentence, key_points, tags}
     created_at TEXT DEFAULT (datetime('now')),
@@ -71,7 +71,9 @@ CREATE TABLE IF NOT EXISTS notes (
 
 
 def connect(db_path: Path | None = None) -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path or DB_PATH)
+    target = db_path or config.get_path("DB_PATH")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(target)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")

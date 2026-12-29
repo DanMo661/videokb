@@ -14,7 +14,7 @@ VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".flv", ".m4v", ".ts"}
 
 def probe_duration(video: Path) -> float:
     r = subprocess.run(
-        [FFMPEG, "-i", str(video)], capture_output=True, text=True,
+        [FFMPEG, "-i", str(video)], check=False, capture_output=True, text=True,
         encoding="utf-8", errors="replace",
     )
     m = re.search(r"Duration: (\d+):(\d+):(\d+)\.(\d+)", r.stderr)
@@ -31,7 +31,7 @@ def extract_keyframes(video: Path, out_dir: Path, max_frames: int = 40) -> list[
         [FFMPEG, "-y", "-i", str(video),
          "-vf", "select='gt(scene,0.15)',showinfo", "-vsync", "vfr",
          "-frames:v", str(max_frames), "-q:v", "3", str(out_dir / "kf_%03d.jpg")],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        check=False, capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     times = [float(x) for x in re.findall(r"pts_time:([\d.]+)", r.stderr)]
     frames = [(t, out_dir / f"kf_{i + 1:03d}.jpg")
