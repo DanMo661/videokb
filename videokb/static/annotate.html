@@ -80,7 +80,7 @@ tailwind.config = {
       <div class="flex items-center gap-2 mb-2.5">
         <h2 class="font-semibold tracking-tight">从提问日志导入</h2>
         <span class="text-xs text-mutefg">你真实问过的，最值钱</span>
-        <button onclick="loadLog()" class="ml-auto text-xs text-accent hover:underline cursor-pointer">刷新</button>
+        <button onclick="loadLog()" class="ml-auto text-xs text-accent hover:underline active:translate-y-px cursor-pointer">刷新</button>
       </div>
       <div id="qlog" class="space-y-1 max-h-56 overflow-y-auto text-xs">
         <div class="text-mutefg">点「刷新」载入历史提问</div>
@@ -99,7 +99,7 @@ tailwind.config = {
       <div class="flex gap-2">
         <input id="q" placeholder="检索词（默认跟随左边的问题，可改）"
           class="flex-1 min-w-0 rounded-lg border border-line bg-canvas/60 px-3 h-9 text-sm focus:border-accent"
-          onkeydown="if(event.key==='Enter')doSearch(event)">
+          onkeydown="if(event.key==='Enter' && !event.isComposing)doSearch(event)">
         <button onclick="doSearch()"
           class="rounded-lg bg-fg text-white px-4 h-9 text-sm font-medium hover:bg-fg/85 active:translate-y-px transition-colors cursor-pointer">检索</button>
       </div>
@@ -143,8 +143,8 @@ function renderGold() {
       <span class="font-mono text-[11px] text-accent bg-accentsoft rounded px-1.5 py-0.5">#${String(g.work_id).padStart(3,'0')}</span>
       <span class="text-fg truncate flex-1" title="${esc(t)}">${esc(t)}</span>
       <span class="font-mono text-[11px] text-mutefg">${fmtT(g.start_s)} - ${fmtT(g.end_s)}</span>
-      <button onclick="editGold(${i})" class="text-accent hover:underline cursor-pointer shrink-0">改时间</button>
-      <button onclick="gold.splice(${i},1);renderGold()" class="text-danger hover:underline cursor-pointer shrink-0">删</button>
+      <button onclick="editGold(${i})" class="text-accent hover:underline active:translate-y-px cursor-pointer shrink-0">改时间</button>
+      <button onclick="gold.splice(${i},1);renderGold()" class="text-danger hover:underline active:translate-y-px cursor-pointer shrink-0">删</button>
     </div>`;
   }).join('');
 }
@@ -196,11 +196,11 @@ async function doSearch() {
           <span class="font-mono text-[11px] text-mutefg shrink-0">${fmtT(h.start_s)} - ${fmtT(h.end_s)}</span>
           <span class="font-mono text-[11px] text-accent shrink-0">${h.score.toFixed(3)}</span>
           <button onclick='addGold(${arg})'
-            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-accentsoft hover:text-accent hover:border-accent transition-colors cursor-pointer">标记</button>
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-accentsoft hover:text-accent hover:border-accent active:translate-y-px transition-colors cursor-pointer">标记</button>
           <button onclick='previewHit(this, ${arg})'
-            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-canvas transition-colors cursor-pointer">试看</button>
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-canvas active:translate-y-px transition-colors cursor-pointer">试看</button>
           <button onclick='contextHit(this, ${arg})'
-            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-canvas transition-colors cursor-pointer">上下文</button>
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-canvas active:translate-y-px transition-colors cursor-pointer">上下文</button>
         </div>
         <div class="text-xs text-mutefg mt-1 leading-relaxed">${esc(h.text.slice(0, 160))}</div>
       </div>`; }).join('');
@@ -217,11 +217,11 @@ function renderBlind(hits, used) {
           <span class="text-xs font-medium truncate flex-1" title="${esc(h.title)}">${esc(h.title)}</span>
           <span class="font-mono text-[11px] text-mutefg shrink-0">${fmtT(h.start_s)} - ${fmtT(h.end_s)}</span>
           <button onclick='addGold(${arg})'
-            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-accentsoft hover:text-accent hover:border-accent transition-colors cursor-pointer">标记</button>
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-accentsoft hover:text-accent hover:border-accent active:translate-y-px transition-colors cursor-pointer">标记</button>
           <button onclick='previewHit(this, ${arg})'
-            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-canvas transition-colors cursor-pointer">试看</button>
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-canvas active:translate-y-px transition-colors cursor-pointer">试看</button>
           <button onclick='contextHit(this, ${arg})'
-            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-canvas transition-colors cursor-pointer">上下文</button>
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-xs hover:bg-canvas active:translate-y-px transition-colors cursor-pointer">上下文</button>
         </div>
         <div class="text-xs text-mutefg mt-1 leading-relaxed">${esc(h.text.slice(0, 160))}</div>
       </div>`; }).join('');
@@ -314,7 +314,7 @@ async function refresh() {
       <span class="rounded px-1 text-[10px] ${it.type === 'ooc' ? 'bg-amber-50 text-amber-700' : it.type === 'cross' ? 'bg-accentsoft text-accent' : 'bg-canvas text-mutefg'}">${it.type}</span>
       <span class="truncate flex-1" title="${esc(it.query)}">${esc(it.query)}</span>
       <span class="font-mono text-[11px] text-mutefg">${it.gold.length}段</span>
-      <button onclick="del('${it.qid}')" class="text-danger hover:underline cursor-pointer">删</button>
+      <button onclick="del('${it.qid}')" class="text-danger hover:underline active:translate-y-px cursor-pointer">删</button>
     </div>`).join('') : '<div class="text-mutefg">还没有保存</div>';
 }
 async function del(qid) {

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from contextlib import closing
 
 from . import __version__, config
 from .db import connect
@@ -75,20 +76,20 @@ def _strategy_choices():
 
 
 def cmd_status(_args) -> None:
-    conn = connect()
-    rows = conn.execute(
-        "SELECT id, status, title, duration_s, error FROM works ORDER BY id"
-    ).fetchall()
-    if not rows:
-        print("库为空，先 add 视频")
-        return
-    print(f"{'ID':>4}  {'状态':<12} {'时长':>6}  标题")
-    for r in rows:
-        flag = f"  ! {r['error'][:60]}" if r["error"] else ""
-        print(f"{r['id']:>4}  {r['status']:<12} {_fmt_t(r['duration_s']):>6}  {r['title'][:50]}{flag}")
-    n_chunks = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
-    n_kf = conn.execute("SELECT COUNT(*) FROM keyframes").fetchone()[0]
-    print(f"\n共 {len(rows)} 个作品，{n_chunks} 个知识块，{n_kf} 个关键帧")
+    with closing(connect()) as conn:
+        rows = conn.execute(
+            "SELECT id, status, title, duration_s, error FROM works ORDER BY id"
+        ).fetchall()
+        if not rows:
+            print("库为空，先 add 视频")
+            return
+        print(f"{'ID':>4}  {'状态':<12} {'时长':>6}  标题")
+        for r in rows:
+            flag = f"  ! {r['error'][:60]}" if r["error"] else ""
+            print(f"{r['id']:>4}  {r['status']:<12} {_fmt_t(r['duration_s']):>6}  {r['title'][:50]}{flag}")
+        n_chunks = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+        n_kf = conn.execute("SELECT COUNT(*) FROM keyframes").fetchone()[0]
+        print(f"\n共 {len(rows)} 个作品，{n_chunks} 个知识块，{n_kf} 个关键帧")
 
 
 def main() -> None:

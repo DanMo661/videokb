@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.0 (2026-12-29)
+
+### Highlights
+- **Zero-Build Vue 3 Consumption Workbench**: Rewrote `videokb/static/` into a modular, offline-ready Vue 3 ESM frontend (`index.html`, `app.js`, `styles.css`, and vendored `vue.esm-browser.prod.js`) with zero `v-html` usage (pure token-array citation rendering to eliminate XSS).
+- **Video Detail Drawer & Second-Level Playback**: Added Slide-over Video Detail Drawer with inline title/tag editing (`PATCH /api/works/{id}`), HTML5 `<video>` timestamp seeking (`/api/media/{id}`), graceful fallback to keyframe preview + timestamped original-platform external links (`videokb/media_links.py`), and 3 right-hand tabs (Knowledge Cards CRUD, searchable Transcript Timeline, and Keyframe Gallery via `GET /api/assets/{id}/{file}`).
+- **SSE Streaming QA, Scoped Retrieval & Multi-Turn Follow-Ups**: Added `llm.chat_stream()`, `retrieve.ask_stream()`, and `POST /api/ask/stream` delivering instant context cards/evidence tags (`asr` / `ocr` / `visual`) followed by live text deltas, scope filtering (`work_ids` & `tags` intersection), 3-turn conversational history (`history`), and persistent query history endpoints (`GET /api/queries`, `DELETE /api/queries/{id}`).
+
 ## v0.2.0 (2026-12-29)
 
 ### Highlights

@@ -23,526 +23,884 @@ tailwind.config = {
   } }
 }
 </script>
-<style>
-  html { background: #F6F6F4; }
-  body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
-  :where(button, a, input, textarea, select, [tabindex]):focus-visible {
-    outline: 2px solid #2563EB; outline-offset: 2px; border-radius: 6px; }
-  ::selection { background: #2563EB; color: #fff; }
-  ::placeholder { color: #A8A29E; }
-  #log::-webkit-scrollbar, #worksScroll::-webkit-scrollbar { width: 8px; height: 8px; }
-  #log::-webkit-scrollbar-thumb { background: #2E3552; border-radius: 4px; }
-  #worksScroll::-webkit-scrollbar-thumb { background: #D6D3D1; border-radius: 4px; }
-  .log-err { color: #F87171; } .log-warn { color: #FBBF24; } .log-ok { color: #34D399; }
-  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
-</style>
+<link rel="stylesheet" href="/static/styles.css">
 </head>
 <body class="bg-canvas text-fg font-sans text-sm min-h-screen">
 
-<!-- 侧边栏（≥lg） -->
-<aside class="hidden lg:flex fixed inset-y-0 left-0 w-56 bg-rail flex-col px-4 py-6 z-40">
-  <div class="flex items-center gap-2.5 px-2">
-    <div class="w-8 h-8 rounded-[10px] bg-accent grid place-items-center shadow-lg shadow-accent/25 shrink-0">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="white"><path d="M8 5.14v13.72c0 .96 1.05 1.55 1.87 1.05l10.7-6.86a1.25 1.25 0 0 0 0-2.1L9.87 4.09C9.05 3.59 8 4.18 8 5.14Z"/></svg>
+<div id="app" v-cloak>
+  <!-- 侧边栏（≥lg） -->
+  <aside class="hidden lg:flex fixed inset-y-0 left-0 w-56 bg-rail flex-col px-4 py-6 z-40">
+    <div class="flex items-center gap-2.5 px-2">
+      <div class="w-8 h-8 rounded-[10px] bg-accent grid place-items-center shadow-lg shadow-accent/25 shrink-0">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="white"><path d="M8 5.14v13.72c0 .96 1.05 1.55 1.87 1.05l10.7-6.86a1.25 1.25 0 0 0 0-2.1L9.87 4.09C9.05 3.59 8 4.18 8 5.14Z"/></svg>
+      </div>
+      <div class="min-w-0">
+        <div class="text-white font-semibold tracking-tight leading-none">VideoKB</div>
+        <div class="text-[11px] text-railfg mt-1">本地视频知识库</div>
+      </div>
     </div>
-    <div class="min-w-0">
-      <div class="text-white font-semibold tracking-tight leading-none">VideoKB</div>
-      <div class="text-[11px] text-railfg mt-1">本地视频知识库</div>
+
+    <nav class="mt-9 space-y-1" aria-label="导航">
+      <a href="#sec-collect" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        收录</a>
+      <a href="#sec-ask" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+        提问</a>
+      <a href="#sec-works" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        知识库</a>
+      <a href="#sec-logs" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+        日志</a>
+      <a href="/static/annotate.html" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        标注</a>
+      <button type="button" @click="openSettings()" class="w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] active:translate-y-px transition-colors cursor-pointer text-left">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1.03 1.44 1.13H21a2 2 0 1 1 0 4h-.09c-.65.1-1.18.53-1.51 1.07Z"/></svg>
+        设置</button>
+    </nav>
+
+    <div class="mt-auto">
+      <div class="rounded-xl bg-white/[0.04] border border-railline p-3.5">
+        <div class="text-[11px] text-railfg/80">处理队列</div>
+        <div class="mt-2 text-[13px] text-railfg leading-snug">
+          <template v-if="queue.current != null">
+            <span class="text-emerald-400">●</span>
+            <span class="text-white/90 ml-1">编目 #{{ padId(queue.current) }}</span>
+            <span class="ml-1">· 等待 {{ queue.waiting }}</span>
+          </template>
+          <template v-else>
+            <span class="text-railfg/60">●</span>
+            <span class="ml-1">空闲</span>
+          </template>
+        </div>
+      </div>
+      <div class="mt-3 px-1 text-[11px] text-railfg/70 font-mono">{{ hostPort }}</div>
     </div>
+  </aside>
+
+  <!-- 移动端顶栏 -->
+  <div class="lg:hidden sticky top-0 z-40 flex items-center gap-2.5 px-4 h-12 border-b border-line bg-card/90 backdrop-blur">
+    <div class="w-6 h-6 rounded-md bg-accent grid place-items-center">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="white"><path d="M8 5.14v13.72c0 .96 1.05 1.55 1.87 1.05l10.7-6.86a1.25 1.25 0 0 0 0-2.1L9.87 4.09C9.05 3.59 8 4.18 8 5.14Z"/></svg>
+    </div>
+    <span class="font-semibold tracking-tight">VideoKB</span>
+    <span class="ml-auto inline-flex items-center gap-1.5 text-xs text-mutefg">
+      <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="queue.current != null ? 'bg-emerald-500 motion-safe:animate-pulse' : 'bg-mutefg/50'"></span>
+      <template v-if="queue.current != null">编目中 #{{ padId(queue.current) }} · 余 {{ queue.waiting }}</template>
+      <template v-else>队列空闲</template>
+    </span>
+    <button type="button" @click="openSettings()" class="rounded-lg border border-line px-2.5 h-7 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">设置</button>
   </div>
 
-  <nav class="mt-9 space-y-1" aria-label="导航">
-    <a href="#sec-collect" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-      收录</a>
-    <a href="#sec-ask" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
-      提问</a>
-    <a href="#sec-works" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-      知识库</a>
-    <a href="#sec-logs" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
-      日志</a>
-    <a href="/static/annotate.html" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-      标注</a>
-    <button type="button" onclick="openSettings()" class="w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] active:translate-y-px transition-colors cursor-pointer text-left">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1.03 1.44 1.13H21a2 2 0 1 1 0 4h-.09c-.65.1-1.18.53-1.51 1.07Z"/></svg>
-      设置</button>
-  </nav>
+  <main class="lg:ml-56">
+    <div class="max-w-[1160px] px-6 lg:px-9 py-8">
 
-  <div class="mt-auto">
-    <div class="rounded-xl bg-white/[0.04] border border-railline p-3.5">
-      <div class="text-[11px] text-railfg/80">处理队列</div>
-      <div id="queueCard" class="mt-2 text-[13px] text-railfg leading-snug">–</div>
-    </div>
-    <div id="hostPort" class="mt-3 px-1 text-[11px] text-railfg/70 font-mono">–</div>
-  </div>
-</aside>
-
-<!-- 移动端顶栏 -->
-<div class="lg:hidden sticky top-0 z-40 flex items-center gap-2.5 px-4 h-12 border-b border-line bg-card/90 backdrop-blur">
-  <div class="w-6 h-6 rounded-md bg-accent grid place-items-center">
-    <svg width="11" height="11" viewBox="0 0 24 24" fill="white"><path d="M8 5.14v13.72c0 .96 1.05 1.55 1.87 1.05l10.7-6.86a1.25 1.25 0 0 0 0-2.1L9.87 4.09C9.05 3.59 8 4.18 8 5.14Z"/></svg>
-  </div>
-  <span class="font-semibold tracking-tight">VideoKB</span>
-  <span id="queueBadge" class="ml-auto text-xs text-mutefg">–</span>
-  <button type="button" onclick="openSettings()" class="rounded-lg border border-line px-2.5 h-7 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">设置</button>
-</div>
-
-<main class="lg:ml-56">
-  <div class="max-w-[1060px] px-6 lg:px-9 py-8">
-
-    <!-- 页头 + 统计带 -->
-    <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
-      <div>
-        <h1 class="text-[22px] font-semibold tracking-tight leading-tight">工作台</h1>
-        <p class="text-[13px] text-mutefg mt-1">把视频变成可检索、可溯源的知识</p>
-      </div>
-      <div class="flex items-center gap-2">
-        <span id="modeBadge" class="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-xs text-mutefg">–</span>
-        <span id="queueBadgeDesktop" class="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-xs text-mutefg">–</span>
-      </div>
-    </div>
-
-    <section class="card rounded-2xl bg-card border border-line shadow-card grid grid-cols-2 md:grid-cols-5 divide-y md:divide-y-0 divide-line md:divide-x mb-7" aria-label="统计">
-      <div class="px-6 py-5">
-        <div class="text-xs text-mutefg">馆藏视频</div>
-        <div id="statWorks" class="mt-1.5 text-[28px] leading-none font-semibold tracking-tight tabular-nums">–</div>
-      </div>
-      <div class="px-6 py-5">
-        <div class="text-xs text-mutefg">知识块</div>
-        <div id="statChunks" class="mt-1.5 text-[28px] leading-none font-semibold tracking-tight tabular-nums text-accent">–</div>
-      </div>
-      <div class="px-6 py-5">
-        <div class="text-xs text-mutefg">知识卡片</div>
-        <div id="statNotes" class="mt-1.5 text-[28px] leading-none font-semibold tracking-tight tabular-nums text-accent">–</div>
-      </div>
-      <div class="px-6 py-5">
-        <div class="text-xs text-mutefg">关键帧</div>
-        <div id="statFrames" class="mt-1.5 text-[28px] leading-none font-semibold tracking-tight tabular-nums">–</div>
-      </div>
-      <div class="px-6 py-5">
-        <div class="text-xs text-mutefg">已入库 / 出错</div>
-        <div id="statStates" class="mt-1.5 text-[28px] leading-none font-semibold tracking-tight tabular-nums">–</div>
-      </div>
-    </section>
-
-    <!-- 收录 + 提问 -->
-    <div class="grid lg:grid-cols-5 gap-5 mb-7">
-      <section id="sec-collect" class="lg:col-span-3 card rounded-2xl bg-card border border-line shadow-card p-6 scroll-mt-6">
-        <div class="flex items-center gap-2 mb-4">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-mutefg"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-          <h2 class="font-semibold tracking-tight">收录</h2>
-          <span class="text-xs text-mutefg ml-auto">B站 / 直链自动 · 抖音待解析</span>
-        </div>
-        <textarea id="links" rows="5"
-          class="w-full rounded-xl border border-line bg-canvas/60 px-3.5 py-3 text-sm leading-relaxed resize-y transition-colors focus:border-accent"
-          placeholder="粘贴视频链接，一行一条或混在分享文案里。&#10;· B站 / 视频直链 → 自动下载入库&#10;· 抖音链接 → 登记为待解析状态（需先补入直链或放入 inbox/ 本地导入）"></textarea>
-        <div class="mt-4 flex flex-wrap items-center gap-2.5">
-          <button id="btnSubmit" onclick="submitLinks()"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-accent text-white px-4 h-9 text-sm font-medium hover:bg-blue-700 active:bg-blue-800 active:translate-y-px transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-            收录</button>
-          <button onclick="processInbox()"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-4 h-9 text-sm font-medium hover:bg-canvas active:translate-y-px transition-colors cursor-pointer">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
-            编目 inbox</button>
-          <span class="text-xs text-mutefg">文件放 <code class="rounded bg-canvas border border-line px-1 py-px font-mono text-[11px]">inbox/</code> 后点编目</span>
-        </div>
-      </section>
-
-      <section id="sec-ask" class="lg:col-span-2 self-start card rounded-2xl bg-card border border-line shadow-card p-6 scroll-mt-6">
-        <div class="flex items-center gap-2 mb-4">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-mutefg"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
-          <h2 class="font-semibold tracking-tight">提问</h2>
-          <span class="text-xs text-mutefg ml-auto">回答带出处</span>
-        </div>
-        <div class="flex gap-2">
-          <input type="text" id="question" placeholder="向整个知识库提问…"
-            class="flex-1 min-w-0 rounded-lg border border-line bg-canvas/60 px-3 h-9 text-sm transition-colors focus:border-accent"
-            onkeydown="if(event.key==='Enter')ask()">
-          <button onclick="ask()"
-            class="rounded-lg bg-fg text-white px-4 h-9 text-sm font-medium hover:bg-fg/85 active:translate-y-px transition-colors cursor-pointer">问</button>
-        </div>
-        <p class="mt-2.5 text-xs text-mutefg">回答附带视频出处与时间戳；未配置大模型时自动返回纯本地检索结果。</p>
-        <div id="askOut" class="mt-4"></div>
-      </section>
-    </div>
-
-    <!-- 知识库 -->
-    <section id="sec-works" class="card rounded-2xl bg-card border border-line shadow-card mb-7 scroll-mt-6">
-      <div class="flex flex-wrap items-center gap-2 px-6 pt-5 pb-4">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-mutefg"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-        <h2 class="font-semibold tracking-tight">知识库</h2>
-        <span class="text-xs text-mutefg">每 3 秒自动刷新</span>
-        <button onclick="exportObsidian()"
-          class="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-line px-3 h-8 text-xs font-medium hover:bg-canvas active:translate-y-px transition-colors cursor-pointer">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
-          导出 Obsidian</button>
-      </div>
-      <div id="worksScroll" class="overflow-x-auto px-3 pb-3">
-        <table class="w-full text-sm">
-          <thead><tr class="text-left text-xs text-mutefg border-b border-line">
-            <th class="py-2.5 px-3 font-medium">编号</th><th class="py-2.5 px-3 font-medium">状态</th>
-            <th class="py-2.5 px-3 font-medium">标题</th><th class="py-2.5 px-3 font-medium">时长</th>
-            <th class="py-2.5 px-3 font-medium">块 / 帧</th><th class="py-2.5 px-3 font-medium text-right">操作</th>
-          </tr></thead>
-          <tbody id="worksBody"></tbody>
-        </table>
-        <div id="worksEmpty" class="hidden text-center py-14">
-          <svg class="mx-auto text-line" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3Z"/></svg>
-          <div class="text-mutefg text-sm mt-3">馆内暂无内容，先「收录」或「编目 inbox」</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 日志 -->
-    <section id="sec-logs" class="card rounded-2xl bg-card border border-line shadow-card overflow-hidden scroll-mt-6">
-      <div class="flex items-center gap-2 px-6 pt-5 pb-4">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-mutefg"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
-        <h2 class="font-semibold tracking-tight">服务日志</h2>
-        <span class="ml-auto text-xs text-mutefg font-mono">data/videokb.log</span>
-      </div>
-      <pre id="log" tabindex="0" aria-label="服务日志"
-        class="mx-4 mb-4 h-52 overflow-y-auto rounded-xl bg-rail text-[#AEB6CF] p-4 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap break-all"></pre>
-    </section>
-
-  </div>
-</main>
-
-<!-- 设置弹窗 -->
-<div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-  <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-card border border-line shadow-2xl p-6">
-    <div class="flex items-center gap-2 pb-4 border-b border-line">
-      <h2 id="settingsTitle" class="text-base font-semibold tracking-tight">系统设置</h2>
-      <span class="text-xs text-mutefg">环境变量优先于此处配置 · 留空密钥即纯本地模式</span>
-      <button type="button" onclick="closeSettings()" class="ml-auto rounded-lg px-2.5 h-8 text-xs text-mutefg hover:bg-canvas active:translate-y-px cursor-pointer">关闭</button>
-    </div>
-
-    <div class="mt-4 space-y-5 text-xs">
-      <div class="rounded-xl border border-line p-4 space-y-3">
-        <div class="flex items-center gap-2">
-          <span class="font-semibold text-sm">文本大模型</span>
-          <span class="text-mutefg">总结、知识卡片与问答归纳</span>
-          <button type="button" onclick="testConn('text')" class="ml-auto rounded-lg border border-line px-2.5 h-7 font-medium hover:bg-canvas active:translate-y-px cursor-pointer">测试连通</button>
-        </div>
-        <div class="grid sm:grid-cols-3 gap-2.5">
-          <input id="cfg_text_base_url" placeholder="Base URL（如 http://localhost:11434/v1）" class="sm:col-span-2 rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
-          <input id="cfg_text_model" placeholder="模型名（如 qwen2.5:7b）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
-        </div>
-        <input id="cfg_text_api_key" type="text" autocomplete="off" placeholder="API Key（本地 Ollama 可留空；若显示 **** 表示已配置）" class="w-full rounded-lg border border-line bg-canvas/60 px-3 h-8 font-mono focus:border-accent">
-        <div id="test_res_text" class="text-mutefg"></div>
-      </div>
-
-      <div class="rounded-xl border border-line p-4 space-y-3">
-        <div class="flex items-center gap-2">
-          <span class="font-semibold text-sm">视觉理解模型</span>
-          <span class="text-mutefg">关键帧 OCR 与画面描述（留空 URL/Key 时复用文本配置）</span>
-          <button type="button" onclick="testConn('vision')" class="ml-auto rounded-lg border border-line px-2.5 h-7 font-medium hover:bg-canvas active:translate-y-px cursor-pointer">测试连通</button>
-        </div>
-        <div class="grid sm:grid-cols-3 gap-2.5">
-          <input id="cfg_vision_base_url" placeholder="Vision Base URL（可选）" class="sm:col-span-2 rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
-          <input id="cfg_vision_model" placeholder="视觉模型名（如 glm-4.6v-flash）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
-        </div>
-        <input id="cfg_vision_api_key" type="text" autocomplete="off" placeholder="Vision API Key（可选）" class="w-full rounded-lg border border-line bg-canvas/60 px-3 h-8 font-mono focus:border-accent">
-        <div id="test_res_vision" class="text-mutefg"></div>
-      </div>
-
-      <div class="rounded-xl border border-line p-4 space-y-3">
-        <div class="flex items-center gap-2">
-          <span class="font-semibold text-sm">向量嵌入</span>
-          <span class="text-mutefg">默认本地 ONNXRuntime（零 PyTorch）</span>
-          <button type="button" onclick="testConn('embed')" class="ml-auto rounded-lg border border-line px-2.5 h-7 font-medium hover:bg-canvas active:translate-y-px cursor-pointer">测试嵌入</button>
-        </div>
-        <div class="grid sm:grid-cols-3 gap-2.5">
-          <select id="cfg_embed_mode" class="rounded-lg border border-line bg-card px-2.5 h-8 cursor-pointer">
-            <option value="local">local（本地 fastembed）</option>
-            <option value="api">api（OpenAI 兼容）</option>
-          </select>
-          <input id="cfg_embed_model" placeholder="嵌入模型（BAAI/bge-small-zh-v1.5）" class="sm:col-span-2 rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
-        </div>
-        <div class="grid sm:grid-cols-2 gap-2.5">
-          <input id="cfg_embed_base_url" placeholder="Embed Base URL（仅 api 模式）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
-          <input id="cfg_embed_api_key" type="text" autocomplete="off" placeholder="Embed API Key（仅 api 模式）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 font-mono focus:border-accent">
-        </div>
-        <div id="test_res_embed" class="text-mutefg"></div>
-      </div>
-
-      <div class="rounded-xl border border-line p-4 grid sm:grid-cols-3 gap-3">
+      <!-- 页头 + 统计带 -->
+      <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
         <div>
-          <label class="block text-mutefg mb-1" for="cfg_whisper_model">Whisper 模型</label>
-          <select id="cfg_whisper_model" class="w-full rounded-lg border border-line bg-card px-2.5 h-8 cursor-pointer">
-            <option value="tiny">tiny</option>
-            <option value="base">base</option>
-            <option value="small">small</option>
-            <option value="medium">medium</option>
-            <option value="large-v3">large-v3</option>
-          </select>
+          <h1 class="text-[22px] font-semibold tracking-tight leading-tight">工作台</h1>
+          <p class="text-[13px] text-mutefg mt-1">把视频变成可检索、可溯源、可回看的知识</p>
         </div>
-        <div class="sm:col-span-2">
-          <label class="block text-mutefg mb-1" for="cfg_export_dir">默认 Obsidian 导出目录</label>
-          <input id="cfg_export_dir" placeholder="留空则恢复默认 data/export" class="w-full rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+        <div class="flex items-center gap-2">
+          <span class="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-xs text-mutefg">
+            <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="isModelConfigured ? 'bg-emerald-500' : 'bg-stone-400'"></span>
+            {{ isModelConfigured ? '模型已配置' : '纯本地 Zero-Key 模式' }}
+          </span>
+          <span class="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-xs text-mutefg">
+            <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="queue.current != null ? 'bg-emerald-500 motion-safe:animate-pulse' : 'bg-mutefg/50'"></span>
+            <template v-if="queue.current != null">编目中 #{{ padId(queue.current) }} · 余 {{ queue.waiting }}</template>
+            <template v-else>队列空闲</template>
+          </span>
         </div>
       </div>
-    </div>
 
-    <div class="mt-5 flex items-center justify-end gap-2.5 pt-4 border-t border-line">
-      <button type="button" onclick="closeSettings()" class="rounded-lg border border-line px-4 h-9 text-sm font-medium hover:bg-canvas active:translate-y-px cursor-pointer">取消</button>
-      <button type="button" onclick="saveSettingsForm()" class="rounded-lg bg-accent text-white px-4 h-9 text-sm font-medium hover:bg-blue-700 active:translate-y-px cursor-pointer">保存设置</button>
+      <section class="card rounded-2xl bg-card border border-line shadow-card grid grid-cols-2 md:grid-cols-5 divide-y md:divide-y-0 divide-line md:divide-x mb-7" aria-label="统计">
+        <div class="px-6 py-5">
+          <div class="text-xs text-mutefg">馆藏视频</div>
+          <div class="mt-1.5 text-[28px] leading-none font-semibold tracking-tight tabular-nums">{{ initialLoaded ? stats.works : '–' }}</div>
+        </div>
+        <div class="px-6 py-5">
+          <div class="text-xs text-mutefg">知识块</div>
+          <div class="mt-1.5 text-[28px] leading-none font-semibold tracking-tight tabular-nums text-accent">{{ initialLoaded ? stats.chunks : '–' }}</div>
+        </div>
+        <div class="px-6 py-5">
+          <div class="text-xs text-mutefg">知识卡片</div>
+          <div class="mt-1.5 text-[28px] leading-none font-semibold tracking-tight tabular-nums text-accent">{{ initialLoaded ? stats.notes : '–' }}</div>
+        </div>
+        <div class="px-6 py-5">
+          <div class="text-xs text-mutefg">关键帧</div>
+          <div class="mt-1.5 text-[28px] leading-none font-semibold tracking-tight tabular-nums">{{ initialLoaded ? stats.keyframes : '–' }}</div>
+        </div>
+        <div class="px-6 py-5">
+          <div class="text-xs text-mutefg">已入库 / 出错</div>
+          <div class="mt-1.5 text-[28px] leading-none font-semibold tracking-tight tabular-nums">
+            <template v-if="initialLoaded">
+              <span class="text-emerald-600">{{ stats.done }}</span>
+              <span class="text-line font-normal mx-1">/</span>
+              <span :class="stats.error ? 'text-danger' : 'text-line'">{{ stats.error }}</span>
+            </template>
+            <template v-else>–</template>
+          </div>
+        </div>
+      </section>
+
+      <!-- 收录 + 对话式流式问答 -->
+      <div class="grid lg:grid-cols-5 gap-5 mb-7 items-start">
+        <section id="sec-collect" class="lg:col-span-2 card rounded-2xl bg-card border border-line shadow-card p-6 scroll-mt-6">
+          <div class="flex items-center gap-2 mb-4">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-mutefg"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            <h2 class="font-semibold tracking-tight">收录</h2>
+            <span class="text-xs text-mutefg ml-auto">B站 / 直链自动 · 抖音待解析</span>
+          </div>
+          <textarea v-model="linksText" rows="5"
+            class="w-full rounded-xl border border-line bg-canvas/60 px-3.5 py-3 text-sm leading-relaxed resize-y transition-colors focus:border-accent"
+            placeholder="粘贴视频链接，一行一条或混在分享文案里。&#10;· B站 / 视频直链 → 自动下载入库&#10;· 抖音链接 → 登记为待解析状态（需先补入直链或放入 inbox/ 本地导入）"></textarea>
+          <div class="mt-4 flex flex-wrap items-center gap-2.5">
+            <button type="button" :disabled="submittingLinks" @click="submitLinks()"
+              class="inline-flex items-center gap-1.5 rounded-lg bg-accent text-white px-4 h-9 text-sm font-medium hover:bg-blue-700 active:bg-blue-800 active:translate-y-px transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              收录</button>
+            <button type="button" :disabled="processingInbox" @click="processInbox()"
+              class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-4 h-9 text-sm font-medium hover:bg-canvas active:translate-y-px transition-colors cursor-pointer disabled:opacity-50">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+              编目 inbox</button>
+            <span class="text-xs text-mutefg">文件放 <code class="rounded bg-canvas border border-line px-1 py-px font-mono text-[11px]">inbox/</code> 后点编目</span>
+          </div>
+        </section>
+
+        <section id="sec-ask" class="lg:col-span-3 card rounded-2xl bg-card border border-line shadow-card p-6 scroll-mt-6">
+          <div class="flex flex-wrap items-center gap-2 mb-3">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-mutefg"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+            <h2 class="font-semibold tracking-tight">流式对话问答</h2>
+            <span class="text-xs text-mutefg">支持多轮追问与引用秒跳</span>
+            <div class="ml-auto flex items-center gap-1.5">
+              <button type="button" @click="toggleHistoryPanel()"
+                class="rounded-lg border border-line px-2.5 h-7 text-xs font-medium hover:bg-canvas active:translate-y-px transition-colors cursor-pointer"
+                :class="historyOpen ? 'bg-accentsoft text-accent border-accent/40' : 'text-mutefg'">
+                历史记录
+              </button>
+              <button type="button" @click="newConversation()"
+                class="rounded-lg border border-line px-2.5 h-7 text-xs font-medium text-mutefg hover:text-fg hover:bg-canvas active:translate-y-px transition-colors cursor-pointer">
+                新对话
+              </button>
+            </div>
+          </div>
+
+          <!-- 范围筛选栏 -->
+          <div class="rounded-xl border border-line bg-canvas/50 px-3 py-2 mb-3 space-y-2">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+              <span class="text-mutefg mr-1">问答范围:</span>
+              <button type="button" @click="scopeMode = 'all'"
+                class="rounded-md px-2.5 py-1 transition-colors active:translate-y-px cursor-pointer"
+                :class="scopeMode === 'all' ? 'bg-fg text-white font-medium' : 'bg-card border border-line text-mutefg hover:text-fg'">
+                全部视频
+              </button>
+              <button type="button" @click="scopeMode = 'tags'"
+                class="rounded-md px-2.5 py-1 transition-colors active:translate-y-px cursor-pointer"
+                :class="scopeMode === 'tags' ? 'bg-fg text-white font-medium' : 'bg-card border border-line text-mutefg hover:text-fg'">
+                按标签过滤<span v-if="scopeTags.length" class="ml-1 font-mono">({{ scopeTags.length }})</span>
+              </button>
+              <button type="button" @click="scopeMode = 'selected'"
+                class="rounded-md px-2.5 py-1 transition-colors active:translate-y-px cursor-pointer"
+                :class="scopeMode === 'selected' ? 'bg-fg text-white font-medium' : 'bg-card border border-line text-mutefg hover:text-fg'">
+                仅已勾选的 <span class="font-mono">{{ selectedWorkIds.length }}</span> 个视频
+              </button>
+            </div>
+
+            <div v-if="scopeMode === 'tags'" class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-line/70">
+              <span v-if="!allTags.length" class="text-xs text-mutefg">暂无可用标签，可在视频详情抽屉中添加标签</span>
+              <button v-for="t in allTags" :key="t.tag" type="button" @click="toggleScopeTag(t.tag)"
+                class="rounded-full px-2.5 py-0.5 text-xs border transition-colors active:translate-y-px cursor-pointer"
+                :class="scopeTags.includes(t.tag) ? 'bg-accent text-white border-accent' : 'bg-card text-mutefg border-line hover:border-accent/50 hover:text-fg'">
+                #{{ t.tag }}
+              </button>
+            </div>
+            <div v-else-if="scopeMode === 'selected' && selectedWorkIds.length === 0" class="text-xs text-amber-700 pt-1 border-t border-line/70">
+              请在下方知识库表格勾选需要限定问答的视频。
+            </div>
+          </div>
+
+          <!-- 历史记录折叠面板 -->
+          <div v-if="historyOpen" class="mb-3 rounded-xl border border-line bg-canvas/60 p-3">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-medium text-fg">历史提问记录</span>
+              <button type="button" @click="loadQueryHistory()" class="text-xs text-accent hover:underline active:translate-y-px cursor-pointer">刷新</button>
+            </div>
+            <div v-if="historyLoading" class="space-y-2 animate-pulse">
+              <div class="h-3 rounded bg-card border border-line w-3/4"></div>
+              <div class="h-3 rounded bg-card border border-line w-2/3"></div>
+            </div>
+            <div v-else-if="!queryHistory.length" class="text-xs text-mutefg py-2">暂无历史问答记录</div>
+            <div v-else class="space-y-1.5 max-h-48 overflow-y-auto vk-scroll pr-1">
+              <div v-for="item in queryHistory" :key="item.id"
+                class="flex items-start gap-2 rounded-lg bg-card border border-line px-2.5 py-2 text-xs">
+                <div class="min-w-0 flex-1">
+                  <div class="font-medium text-fg truncate" :title="item.question">{{ item.question }}</div>
+                  <div class="text-mutefg truncate mt-0.5">{{ item.answer }}</div>
+                </div>
+                <button type="button" @click="loadHistoryItem(item)"
+                  class="shrink-0 rounded px-2 py-0.5 text-accent hover:bg-accentsoft active:translate-y-px cursor-pointer">载入</button>
+                <button type="button" @click="deleteHistoryItem(item.id)"
+                  class="shrink-0 rounded px-2 py-0.5 text-danger hover:bg-red-50 active:translate-y-px cursor-pointer">删</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 对话气泡流 -->
+          <div v-if="chatMessages.length" ref="chatScrollRef"
+            class="mb-3 max-h-[420px] overflow-y-auto vk-scroll space-y-3 pr-1">
+            <template v-for="msg in chatMessages" :key="msg.id">
+              <!-- 用户问题气泡 -->
+              <div v-if="msg.role === 'user'" class="flex justify-end">
+                <div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-fg text-white px-3.5 py-2 text-sm leading-relaxed">
+                  {{ msg.answer }}
+                </div>
+              </div>
+
+              <!-- 助手流式回答气泡 -->
+              <div v-else class="rounded-2xl rounded-tl-sm border border-line bg-canvas/50 p-3.5 space-y-2.5">
+                <div v-if="msg.streaming && !msg.answer && !msg.cards.length && !msg.hits.length" class="animate-pulse space-y-2" aria-busy="true">
+                  <div class="h-3 rounded bg-card border border-line w-11/12"></div>
+                  <div class="h-3 rounded bg-card border border-line w-4/5"></div>
+                  <div class="h-3 rounded bg-card border border-line w-2/3"></div>
+                </div>
+
+                <!-- 知识卡片瞬时召回 -->
+                <div v-if="msg.cards && msg.cards.length" class="space-y-1.5">
+                  <div class="text-[11px] text-mutefg">命中知识卡片（点击时间回看）</div>
+                  <button v-for="(c, cIdx) in msg.cards" :key="cIdx" type="button"
+                    @click="openWorkDrawer(c.work_id, c.t_s)"
+                    class="w-full text-left rounded-xl border border-line bg-card px-3 py-2 hover:border-accent/60 hover:bg-accentsoft/30 active:translate-y-px transition-colors cursor-pointer">
+                    <div class="flex items-center gap-2">
+                      <span class="text-[11px] text-accent font-medium shrink-0">卡片</span>
+                      <span class="text-xs font-medium truncate flex-1">{{ c.point }}</span>
+                      <span class="font-mono text-[11px] text-accent bg-accentsoft rounded px-1.5 py-0.5 shrink-0">{{ fmtT(c.t_s) }}</span>
+                    </div>
+                    <div v-if="c.detail" class="text-xs text-mutefg mt-1 leading-relaxed">{{ c.detail }}</div>
+                    <div class="text-[11px] text-mutefg/80 mt-1 truncate">{{ c.title }}</div>
+                  </button>
+                </div>
+
+                <!-- 回答正文 + 原生按钮引用胶囊 -->
+                <div v-if="msg.answer" class="rounded-xl border border-line bg-card px-3.5 py-3 text-sm leading-relaxed whitespace-pre-line">
+                  <template v-for="(seg, sIdx) in parseAnswerSegments(msg.answer, msg.hits, msg.cards)" :key="sIdx">
+                    <button v-if="seg.type === 'cite'" type="button"
+                      @click="jumpToCitation(seg, msg)"
+                      class="inline-flex items-center mx-0.5 px-1.5 py-px rounded bg-accentsoft text-accent font-mono text-[11.5px] hover:bg-blue-100 active:translate-y-px transition-colors cursor-pointer align-baseline"
+                      :title="seg.workId ? '跳转到 ' + seg.title + ' ' + fmtT(seg.t_s) : '点击定位相关片段'">
+                      {{ seg.label }}
+                    </button>
+                    <span v-else>{{ seg.text }}</span>
+                  </template>
+                  <span v-if="msg.streaming" class="inline-block w-1.5 h-3.5 ml-0.5 bg-accent align-middle animate-pulse"></span>
+                </div>
+
+                <div v-if="msg.error" class="text-xs text-danger rounded-lg bg-red-50 border border-red-200 px-3 py-2">
+                  {{ msg.error }}
+                </div>
+
+                <!-- 原文片段（带证据微标签 + 点击秒跳） -->
+                <div v-if="msg.hits && msg.hits.length" class="pt-1">
+                  <div class="text-[11px] text-mutefg mb-1.5">引用片段（点击定位播放）</div>
+                  <div class="space-y-1.5">
+                    <button v-for="(h, hIdx) in msg.hits" :key="hIdx" type="button"
+                      @click="openWorkDrawer(h.work_id, h.start_s)"
+                      class="w-full text-left flex gap-2 items-start rounded-lg bg-card border border-line/80 px-2.5 py-2 hover:border-accent/60 active:translate-y-px transition-colors cursor-pointer">
+                      <span class="font-mono text-[11px] text-accent bg-accentsoft rounded px-1.5 py-0.5 whitespace-nowrap shrink-0 mt-0.5">{{ fmtT(h.start_s) }}</span>
+                      <div class="min-w-0 flex-1 text-xs leading-relaxed">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="text-fg font-medium truncate max-w-[260px]">{{ h.title }}</span>
+                          <span v-for="ev in (h.evidence_types || [])" :key="ev"
+                            class="rounded px-1.5 py-px text-[10px] font-medium"
+                            :class="evidenceClass(ev)">
+                            {{ evidenceLabel(ev) }}
+                          </span>
+                        </div>
+                        <div class="text-mutefg mt-0.5 line-clamp-2">{{ h.text.slice(0, 140) }}</div>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <div v-if="!msg.streaming && msg.mode" class="flex items-center gap-2 text-[11px] text-mutefg pt-0.5">
+                  <span v-if="msg.mode === 'zero_key'">纯本地检索模式</span>
+                  <span v-else-if="msg.mode === 'rejected'">未命中库内相关资料</span>
+                  <span v-else-if="msg.mode === 'history'">历史对话</span>
+                  <span v-if="msg.weakHit" class="text-amber-700">· 相关性一般</span>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <div class="flex gap-2">
+            <input type="text" v-model="questionInput"
+              :placeholder="activeScopePlaceholder"
+              class="flex-1 min-w-0 rounded-lg border border-line bg-canvas/60 px-3 h-9 text-sm transition-colors focus:border-accent"
+              @keydown.enter="!$event.isComposing && sendQuestion()">
+            <button type="button" :disabled="isStreaming || !questionInput.trim()" @click="sendQuestion()"
+              class="rounded-lg bg-fg text-white px-4 h-9 text-sm font-medium hover:bg-fg/85 active:translate-y-px transition-colors cursor-pointer disabled:opacity-45">
+              {{ isStreaming ? '回答中…' : '提问' }}
+            </button>
+          </div>
+          <p class="mt-2 text-xs text-mutefg">回答中蓝色 <span class="font-mono text-accent">[标题 mm:ss]</span> 与卡片/片段均可点击，直接打开视频抽屉并跳转到对应秒数。</p>
+        </section>
+      </div>
+
+      <!-- 知识库 -->
+      <section id="sec-works" class="card rounded-2xl bg-card border border-line shadow-card mb-7 scroll-mt-6">
+        <div class="px-6 pt-5 pb-4 space-y-3 border-b border-line/70">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-mutefg"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+            <h2 class="font-semibold tracking-tight">知识库</h2>
+            <span class="text-xs text-mutefg">共 {{ filteredWorks.length }} / {{ works.length }} 件 · 点击标题打开详情抽屉</span>
+            <button type="button" @click="exportObsidian()"
+              class="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-line px-3 h-8 text-xs font-medium hover:bg-canvas active:translate-y-px transition-colors cursor-pointer">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+              导出 Obsidian</button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <input type="text" v-model="workSearch" placeholder="搜索标题、概括或标签…"
+              class="flex-1 min-w-[180px] rounded-lg border border-line bg-canvas/60 px-3 h-8 text-xs focus:border-accent">
+            <select v-model="workStatusFilter" class="rounded-lg border border-line bg-card px-2.5 h-8 text-xs cursor-pointer">
+              <option value="all">全部状态</option>
+              <option value="done">已入库</option>
+              <option value="processing">处理/排队中</option>
+              <option value="pending_link">待解析</option>
+              <option value="error">出错</option>
+            </select>
+            <select v-model="workSort" class="rounded-lg border border-line bg-card px-2.5 h-8 text-xs cursor-pointer">
+              <option value="newest">最新优先</option>
+              <option value="duration">时长降序</option>
+              <option value="chunks">知识块降序</option>
+            </select>
+            <button v-if="selectedWorkIds.length" type="button" @click="selectedWorkIds = []"
+              class="rounded-lg border border-line px-2.5 h-8 text-xs text-mutefg hover:text-fg hover:bg-canvas active:translate-y-px cursor-pointer">
+              清空勾选 ({{ selectedWorkIds.length }})
+            </button>
+          </div>
+
+          <div v-if="allTags.length" class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs text-mutefg mr-1">标签:</span>
+            <button type="button" @click="workTagFilter = ''"
+              class="rounded-full px-2.5 py-0.5 text-xs border transition-colors active:translate-y-px cursor-pointer"
+              :class="!workTagFilter ? 'bg-fg text-white border-fg' : 'bg-card text-mutefg border-line hover:text-fg'">
+              全部
+            </button>
+            <button v-for="t in allTags" :key="t.tag" type="button"
+              @click="workTagFilter = (workTagFilter === t.tag ? '' : t.tag)"
+              class="rounded-full px-2.5 py-0.5 text-xs border transition-colors active:translate-y-px cursor-pointer"
+              :class="workTagFilter === t.tag ? 'bg-accent text-white border-accent' : 'bg-card text-mutefg border-line hover:border-accent/50 hover:text-fg'">
+              #{{ t.tag }} <span class="opacity-70 font-mono">{{ t.count }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="worksScroll" class="overflow-x-auto px-3 pb-3">
+          <table class="w-full text-sm">
+            <thead><tr class="text-left text-xs text-mutefg border-b border-line">
+              <th class="py-2.5 px-2 w-8">
+                <input type="checkbox" aria-label="全选当前列表"
+                  :checked="allVisibleSelected" @change="toggleSelectAllVisible()"
+                  class="accent-[#2563EB] cursor-pointer">
+              </th>
+              <th class="py-2.5 px-2 font-medium">编号</th>
+              <th class="py-2.5 px-3 font-medium">状态</th>
+              <th class="py-2.5 px-3 font-medium">标题与标签</th>
+              <th class="py-2.5 px-3 font-medium">时长</th>
+              <th class="py-2.5 px-3 font-medium">块 / 卡 / 帧</th>
+              <th class="py-2.5 px-3 font-medium text-right">操作</th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="w in filteredWorks" :key="w.id"
+                class="border-b border-line/70 last:border-0 transition-colors"
+                :class="queue.current === w.id ? 'bg-accentsoft/70' : 'hover:bg-canvas/70'">
+                <td class="py-2.5 px-2">
+                  <input type="checkbox" :aria-label="'勾选 ' + (w.title || w.id)"
+                    :checked="selectedWorkIds.includes(w.id)" @change="toggleWorkSelected(w.id)"
+                    class="accent-[#2563EB] cursor-pointer">
+                </td>
+                <td class="py-2.5 px-2 font-mono text-xs text-mutefg tabular-nums">{{ padId(w.id) }}</td>
+                <td class="py-2.5 px-3">
+                  <span class="inline-flex items-center gap-1.5 whitespace-nowrap text-xs" :class="badgeInfo(w.status, queue.current === w.id).textCls">
+                    <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="badgeInfo(w.status, queue.current === w.id).dotCls"></span>
+                    {{ badgeInfo(w.status, queue.current === w.id).label }}
+                  </span>
+                </td>
+                <td class="py-2.5 px-3 max-w-[420px]">
+                  <button type="button" @click="openWorkDrawer(w.id)"
+                    class="text-left font-medium text-fg hover:text-accent active:translate-y-px transition-colors truncate block max-w-full cursor-pointer"
+                    :title="w.title">
+                    {{ w.title || '（未命名）' }}
+                  </button>
+                  <div v-if="w.one_sentence" class="text-xs text-mutefg truncate mt-0.5" :title="w.one_sentence">{{ w.one_sentence }}</div>
+                  <div v-if="w.tags && w.tags.length" class="flex flex-wrap gap-1 mt-1">
+                    <span v-for="tag in w.tags.slice(0, 4)" :key="tag"
+                      class="rounded bg-canvas border border-line px-1.5 py-px text-[11px] text-mutefg">
+                      #{{ tag }}
+                    </span>
+                  </div>
+                  <div v-if="w.error" class="text-xs text-danger mt-0.5 truncate" :title="w.error">{{ w.error }}</div>
+                </td>
+                <td class="py-2.5 px-3 font-mono text-xs text-mutefg tabular-nums whitespace-nowrap">{{ fmtT(w.duration_s) }}</td>
+                <td class="py-2.5 px-3 font-mono text-xs text-mutefg tabular-nums whitespace-nowrap">{{ w.chunks }} / {{ w.notes || 0 }} / {{ w.keyframes }}</td>
+                <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                  <div class="inline-flex items-center justify-end gap-1">
+                    <button type="button" @click="openWorkDrawer(w.id)"
+                      class="rounded-md border border-line px-2 h-7 text-xs text-fg hover:bg-accentsoft hover:text-accent hover:border-accent/40 active:translate-y-px transition-colors cursor-pointer">
+                      查看
+                    </button>
+                    <button v-if="w.status === 'error' || w.status === 'pending_link'" type="button"
+                      @click="retryWork(w.id)" title="重试" aria-label="重试"
+                      class="w-7 h-7 grid place-items-center rounded-md text-mutefg hover:bg-canvas hover:text-accent transition-colors active:scale-95 cursor-pointer">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 1 9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 22v-6h6"/></svg>
+                    </button>
+                    <button type="button" @click="deleteWork(w.id)" title="删除" aria-label="删除"
+                      class="w-7 h-7 grid place-items-center rounded-md text-mutefg hover:bg-red-50 hover:text-danger transition-colors active:scale-95 cursor-pointer">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="!filteredWorks.length" class="text-center py-14">
+            <svg class="mx-auto text-line" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3Z"/></svg>
+            <div class="text-mutefg text-sm mt-3">
+              {{ works.length ? '当前筛选条件下没有匹配的视频' : '馆内暂无内容，先「收录」或「编目 inbox」' }}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 日志 -->
+      <section id="sec-logs" class="card rounded-2xl bg-card border border-line shadow-card overflow-hidden scroll-mt-6">
+        <div class="flex items-center gap-2 px-6 pt-5 pb-4">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-mutefg"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+          <h2 class="font-semibold tracking-tight">服务日志</h2>
+          <span class="ml-auto text-xs text-mutefg font-mono">{{ logLabel }}</span>
+        </div>
+        <pre id="log" ref="logRef" tabindex="0" aria-label="服务日志"
+          class="mx-4 mb-4 h-52 overflow-y-auto rounded-xl bg-rail text-[#AEB6CF] p-4 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap break-all"><template v-for="(line, i) in logLines" :key="i"><span :class="logLineClass(line)">{{ line }}</span>
+</template></pre>
+      </section>
+
     </div>
+  </main>
+
+  <!-- 视频详情 Slide-over 抽屉 -->
+  <transition name="drawer-fade">
+    <div v-if="drawerOpen" @click.self="closeDrawer()"
+      class="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex justify-end" role="dialog" aria-modal="true" aria-label="视频详情抽屉">
+      <transition name="drawer-slide" appear>
+        <div v-if="drawerOpen" class="w-full max-w-5xl bg-card h-full shadow-2xl border-l border-line flex flex-col">
+          <!-- 抽屉顶栏 -->
+          <div class="px-6 py-4 border-b border-line flex flex-wrap items-start gap-3 bg-card shrink-0">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                <span class="font-mono text-xs text-accent bg-accentsoft rounded px-2 py-0.5">#{{ padId(drawerWorkId) }}</span>
+                <span v-if="drawerDetail" class="inline-flex items-center gap-1.5 text-xs"
+                  :class="badgeInfo(drawerDetail.work.status, queue.current === drawerWorkId).textCls">
+                  <span class="w-1.5 h-1.5 rounded-full" :class="badgeInfo(drawerDetail.work.status, queue.current === drawerWorkId).dotCls"></span>
+                  {{ badgeInfo(drawerDetail.work.status, queue.current === drawerWorkId).label }}
+                </span>
+                <span v-if="drawerDetail" class="font-mono text-xs text-mutefg">{{ fmtT(drawerDetail.work.duration_s) }}</span>
+              </div>
+
+              <!-- 就地编辑标题 -->
+              <div v-if="editingTitle" class="flex flex-wrap items-center gap-2">
+                <input v-model="titleDraft" type="text"
+                  @keydown.enter="!$event.isComposing && saveTitle()" @keydown.esc.stop="editingTitle = false"
+                  class="flex-1 min-w-[200px] rounded-lg border border-accent bg-canvas/50 px-3 h-8 text-sm font-medium">
+                <button type="button" :disabled="savingTitle" @click="saveTitle()"
+                  class="rounded-lg bg-accent text-white px-3 h-8 text-xs font-medium hover:bg-blue-700 active:translate-y-px cursor-pointer">保存</button>
+                <button type="button" @click="editingTitle = false"
+                  class="rounded-lg border border-line px-3 h-8 text-xs hover:bg-canvas active:translate-y-px cursor-pointer">取消</button>
+              </div>
+              <div v-else class="flex items-center gap-2">
+                <h2 class="text-base font-semibold tracking-tight truncate">
+                  {{ drawerDetail ? (drawerDetail.work.title || '（未命名）') : '载入中…' }}
+                </h2>
+                <button v-if="drawerDetail" type="button" @click="startEditTitle()" title="编辑标题"
+                  class="rounded-md border border-line px-2 py-0.5 text-xs text-mutefg hover:text-fg hover:bg-canvas active:translate-y-px cursor-pointer shrink-0">
+                  编辑标题
+                </button>
+              </div>
+
+              <!-- 标签编辑区 -->
+              <div v-if="drawerDetail" class="mt-2.5 flex flex-wrap items-center gap-1.5">
+                <span v-for="tag in drawerDetail.work.summary.tags" :key="tag"
+                  class="inline-flex items-center gap-1 rounded-full bg-canvas border border-line px-2.5 py-0.5 text-xs text-fg">
+                  #{{ tag }}
+                  <button type="button" :disabled="savingTags" @click="removeTag(tag)" aria-label="移除标签"
+                    class="text-mutefg hover:text-danger active:scale-95 ml-0.5 cursor-pointer">×</button>
+                </span>
+                <form @submit.prevent="addTag()" class="inline-flex items-center gap-1">
+                  <input v-model="newTagInput" type="text" placeholder="+ 添加标签"
+                    @keydown.enter="$event.isComposing && $event.preventDefault()"
+                    class="w-28 rounded-full border border-line bg-canvas/50 px-2.5 h-6 text-xs focus:border-accent">
+                  <button v-if="newTagInput.trim()" type="submit" :disabled="savingTags"
+                    class="rounded-full bg-accentsoft text-accent px-2 h-6 text-xs font-medium hover:bg-blue-100 active:translate-y-px cursor-pointer">添加</button>
+                </form>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button v-if="drawerDetail && (drawerDetail.work.status === 'error' || drawerDetail.work.status === 'pending_link')"
+                type="button" @click="retryWork(drawerWorkId)"
+                class="rounded-lg border border-line px-2.5 h-8 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">重试</button>
+              <button v-if="drawerDetail" type="button" @click="deleteWork(drawerWorkId)"
+                class="rounded-lg border border-line px-2.5 h-8 text-xs font-medium text-danger hover:bg-red-50 active:translate-y-px cursor-pointer">删除</button>
+              <button type="button" @click="closeDrawer()"
+                class="rounded-lg border border-line px-3 h-8 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">关闭</button>
+            </div>
+          </div>
+
+          <!-- 抽屉主体 -->
+          <div class="flex-1 overflow-y-auto vk-scroll p-6">
+            <div v-if="drawerLoading" class="animate-pulse space-y-4" aria-busy="true">
+              <div class="h-56 rounded-xl bg-canvas border border-line"></div>
+              <div class="h-4 rounded bg-canvas border border-line w-2/3"></div>
+              <div class="h-4 rounded bg-canvas border border-line w-1/2"></div>
+            </div>
+            <div v-else-if="drawerError" class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-danger">
+              {{ drawerError }}
+            </div>
+            <div v-else-if="drawerDetail" class="grid lg:grid-cols-12 gap-6 items-start">
+              <!-- 左栏：播放器 / 优雅降级视图 + 摘要 -->
+              <div class="lg:col-span-5 space-y-4">
+                <div class="rounded-2xl border border-line bg-canvas/40 p-3 space-y-2.5">
+                  <template v-if="drawerDetail.work.has_local_media && !videoLoadFailed && !forceFallbackView">
+                    <video ref="videoRef" controls preload="metadata"
+                      class="w-full rounded-xl bg-black aspect-video max-h-72"
+                      :src="'/api/media/' + drawerDetail.work.id"
+                      @loadedmetadata="onVideoLoadedMetadata()"
+                      @timeupdate="onVideoTimeUpdate()"
+                      @error="onVideoError()"></video>
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-mutefg px-0.5">
+                      <span class="font-mono tabular-nums">当前位置 {{ fmtT(currentTime) }}</span>
+                      <div class="flex items-center gap-2">
+                        <a v-if="drawerExternalJumpUrl" :href="drawerExternalJumpUrl" target="_blank" rel="noopener noreferrer"
+                          class="text-accent hover:underline">去原平台从 {{ fmtT(currentTime) }} 观看</a>
+                        <button type="button" @click="forceFallbackView = true"
+                          class="text-mutefg hover:text-fg underline active:translate-y-px cursor-pointer">关键帧视图</button>
+                      </div>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <div class="rounded-xl border border-line bg-card overflow-hidden">
+                      <img v-if="nearestKeyframe && nearestKeyframe.url" :src="nearestKeyframe.url"
+                        :alt="'关键帧 ' + fmtT(nearestKeyframe.t_s)"
+                        class="w-full aspect-video object-contain bg-rail">
+                      <div v-else class="aspect-video bg-rail/90 grid place-items-center text-xs text-railfg px-4 text-center">
+                        本机无可用本地视频流或解码受限（可点击下方原平台外链或右侧时间轴/关键帧核对）
+                      </div>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span class="font-mono text-mutefg tabular-nums">当前定位 {{ fmtT(currentTime) }}</span>
+                      <div class="flex items-center gap-2">
+                        <button v-if="drawerDetail.work.has_local_media" type="button"
+                          @click="retryLocalPlayback()"
+                          class="rounded-lg border border-line px-2.5 h-7 text-xs hover:bg-canvas active:translate-y-px cursor-pointer">
+                          尝试本地播放
+                        </button>
+                        <a v-if="drawerExternalJumpUrl" :href="drawerExternalJumpUrl" target="_blank" rel="noopener noreferrer"
+                          class="inline-flex items-center gap-1 rounded-lg bg-accent text-white px-3 h-7 text-xs font-medium hover:bg-blue-700 active:translate-y-px transition-colors">
+                          去原平台从 {{ fmtT(currentTime) }} 观看
+                        </a>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+
+                <!-- 一句话概括与核心要点 -->
+                <div class="rounded-2xl border border-line bg-card p-4 space-y-3">
+                  <div>
+                    <div class="text-xs font-semibold text-fg mb-1">一句话概括</div>
+                    <p class="text-xs text-mutefg leading-relaxed">
+                      {{ drawerDetail.work.summary.one_sentence || '暂无一句话概括' }}
+                    </p>
+                  </div>
+                  <div v-if="drawerDetail.work.summary.key_points && drawerDetail.work.summary.key_points.length">
+                    <div class="text-xs font-semibold text-fg mb-1.5">核心要点</div>
+                    <ol class="list-decimal list-inside space-y-1 text-xs text-mutefg leading-relaxed">
+                      <li v-for="(kp, idx) in drawerDetail.work.summary.key_points" :key="idx">{{ kp }}</li>
+                    </ol>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 右栏：知识卡片 / 转写时间轴 / 关键帧画廊 -->
+              <div class="lg:col-span-7 space-y-3">
+                <div class="flex items-center gap-1 border-b border-line pb-2">
+                  <button type="button" @click="drawerTab = 'notes'"
+                    class="rounded-lg px-3 h-8 text-xs font-medium transition-colors active:translate-y-px cursor-pointer"
+                    :class="drawerTab === 'notes' ? 'bg-accent text-white' : 'text-mutefg hover:text-fg hover:bg-canvas'">
+                    知识卡片 ({{ drawerDetail.notes.length }})
+                  </button>
+                  <button type="button" @click="drawerTab = 'segments'"
+                    class="rounded-lg px-3 h-8 text-xs font-medium transition-colors active:translate-y-px cursor-pointer"
+                    :class="drawerTab === 'segments' ? 'bg-accent text-white' : 'text-mutefg hover:text-fg hover:bg-canvas'">
+                    转写时间轴 ({{ drawerDetail.segments.length }})
+                  </button>
+                  <button type="button" @click="drawerTab = 'keyframes'"
+                    class="rounded-lg px-3 h-8 text-xs font-medium transition-colors active:translate-y-px cursor-pointer"
+                    :class="drawerTab === 'keyframes' ? 'bg-accent text-white' : 'text-mutefg hover:text-fg hover:bg-canvas'">
+                    关键帧画廊 ({{ drawerDetail.keyframes.length }})
+                  </button>
+                </div>
+
+                <!-- Tab 1: 知识卡片 CRUD -->
+                <div v-if="drawerTab === 'notes'" class="space-y-3">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs text-mutefg">点击时间徽章跳转到对应播放位置</span>
+                    <button type="button" @click="toggleNewNoteForm()"
+                      class="rounded-lg border border-line px-2.5 h-7 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">
+                      {{ showNewNoteForm ? '收起表单' : '+ 新增卡片' }}
+                    </button>
+                  </div>
+
+                  <form v-if="showNewNoteForm" @submit.prevent="createNote()"
+                    class="rounded-xl border border-accent/40 bg-accentsoft/30 p-3 space-y-2">
+                    <div class="grid sm:grid-cols-4 gap-2">
+                      <div>
+                        <label class="block text-[11px] text-mutefg mb-1">时间（秒）</label>
+                        <input v-model.number="newNoteForm.t_s" type="number" step="0.1" min="0"
+                          class="w-full rounded-lg border border-line bg-card px-2.5 h-8 text-xs font-mono">
+                      </div>
+                      <div class="sm:col-span-3">
+                        <label class="block text-[11px] text-mutefg mb-1">要点标题</label>
+                        <input v-model="newNoteForm.point" type="text" placeholder="一句话概括核心结论"
+                          @keydown.enter="$event.isComposing && $event.preventDefault()"
+                          class="w-full rounded-lg border border-line bg-card px-2.5 h-8 text-xs">
+                      </div>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] text-mutefg mb-1">详细展开（可选）</label>
+                      <textarea v-model="newNoteForm.detail" rows="2" placeholder="关键数据、步骤或补充说明"
+                        class="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs"></textarea>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                      <button type="button" @click="showNewNoteForm = false"
+                        class="rounded-lg border border-line bg-card px-3 h-7 text-xs hover:bg-canvas active:translate-y-px cursor-pointer">取消</button>
+                      <button type="submit" :disabled="savingNewNote"
+                        class="rounded-lg bg-accent text-white px-3 h-7 text-xs font-medium hover:bg-blue-700 active:translate-y-px cursor-pointer">
+                        保存卡片
+                      </button>
+                    </div>
+                  </form>
+
+                  <div v-if="!drawerDetail.notes.length" class="text-xs text-mutefg py-8 text-center rounded-xl border border-dashed border-line">
+                    暂无知识卡片，可点击右上角「+ 新增卡片」手动补充。
+                  </div>
+                  <div v-else class="space-y-2">
+                    <div v-for="n in drawerDetail.notes" :key="n.id"
+                      class="rounded-xl border p-3 transition-colors"
+                      :class="activeNoteId === n.id ? 'border-accent bg-accentsoft/35' : 'border-line bg-card'">
+                      <template v-if="editingNoteId === n.id">
+                        <div class="space-y-2">
+                          <div class="grid sm:grid-cols-4 gap-2">
+                            <input v-model.number="editNoteForm.t_s" type="number" step="0.1" min="0"
+                              class="rounded-lg border border-line bg-canvas/50 px-2.5 h-8 text-xs font-mono">
+                            <input v-model="editNoteForm.point" type="text"
+                              class="sm:col-span-3 rounded-lg border border-line bg-canvas/50 px-2.5 h-8 text-xs">
+                          </div>
+                          <textarea v-model="editNoteForm.detail" rows="2"
+                            class="w-full rounded-lg border border-line bg-canvas/50 px-2.5 py-1.5 text-xs"></textarea>
+                          <div class="flex justify-end gap-2">
+                            <button type="button" @click="editingNoteId = null"
+                              class="rounded-lg border border-line px-2.5 h-7 text-xs hover:bg-canvas active:translate-y-px cursor-pointer">取消</button>
+                            <button type="button" :disabled="savingEditNote" @click="saveEditNote()"
+                              class="rounded-lg bg-accent text-white px-2.5 h-7 text-xs font-medium hover:bg-blue-700 active:translate-y-px cursor-pointer">保存</button>
+                          </div>
+                        </div>
+                      </template>
+                      <template v-else>
+                        <div class="flex items-start gap-2">
+                          <button type="button" @click="seekTo(n.t_s)"
+                            class="font-mono text-[11px] text-accent bg-accentsoft rounded px-1.5 py-0.5 shrink-0 hover:bg-blue-100 active:translate-y-px cursor-pointer">
+                            {{ fmtT(n.t_s) }}
+                          </button>
+                          <div class="min-w-0 flex-1">
+                            <div class="text-xs font-semibold text-fg">{{ n.point }}</div>
+                            <div v-if="n.detail" class="text-xs text-mutefg mt-1 leading-relaxed">{{ n.detail }}</div>
+                          </div>
+                          <div class="flex items-center gap-1 shrink-0">
+                            <a v-if="n.external_url" :href="n.external_url" target="_blank" rel="noopener noreferrer"
+                              class="text-[11px] text-accent hover:underline px-1">外链</a>
+                            <button type="button" @click="startEditNote(n)"
+                              class="text-[11px] text-mutefg hover:text-fg active:translate-y-px px-1 cursor-pointer">编辑</button>
+                            <button type="button" @click="deleteNote(n.id)"
+                              class="text-[11px] text-danger hover:underline active:translate-y-px px-1 cursor-pointer">删</button>
+                          </div>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Tab 2: 转写时间轴 -->
+                <div v-else-if="drawerTab === 'segments'" class="space-y-2.5">
+                  <div class="flex items-center gap-2">
+                    <input v-model="transcriptFilter" type="text" placeholder="在转写中检索关键词并高亮…"
+                      class="flex-1 rounded-lg border border-line bg-canvas/60 px-3 h-8 text-xs focus:border-accent">
+                    <button v-if="transcriptFilter" type="button" @click="transcriptFilter = ''"
+                      class="rounded-lg border border-line px-2.5 h-8 text-xs text-mutefg hover:text-fg active:translate-y-px cursor-pointer">清空</button>
+                  </div>
+                  <div v-if="!filteredSegments.length" class="text-xs text-mutefg py-8 text-center rounded-xl border border-dashed border-line">
+                    {{ drawerDetail.segments.length ? '没有匹配关键词的转写段落' : '暂无转写时间轴' }}
+                  </div>
+                  <div v-else class="space-y-1 max-h-[540px] overflow-y-auto vk-scroll pr-1">
+                    <button v-for="seg in filteredSegments" :key="seg.idx" type="button"
+                      @click="seekTo(seg.start_s)"
+                      class="w-full text-left flex items-baseline gap-2.5 rounded-lg border px-3 py-2 text-xs transition-colors active:translate-y-px cursor-pointer"
+                      :class="activeSegmentIdx === seg.idx ? 'border-accent bg-accentsoft/50' : 'border-transparent hover:border-line hover:bg-canvas/70'">
+                      <span class="font-mono text-[11px] text-accent shrink-0">{{ fmtT(seg.start_s) }}</span>
+                      <span class="leading-relaxed text-fg">
+                        <template v-for="(tok, tIdx) in highlightTokens(seg.text, transcriptFilter)" :key="tIdx">
+                          <mark v-if="tok.match" class="bg-amber-200 text-fg rounded px-0.5">{{ tok.text }}</mark>
+                          <span v-else>{{ tok.text }}</span>
+                        </template>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Tab 3: 关键帧画廊 -->
+                <div v-else-if="drawerTab === 'keyframes'" class="space-y-2.5">
+                  <div v-if="!drawerDetail.keyframes.length" class="text-xs text-mutefg py-8 text-center rounded-xl border border-dashed border-line">
+                    暂无关键帧记录
+                  </div>
+                  <div v-else class="grid sm:grid-cols-2 gap-3">
+                    <button v-for="kf in drawerDetail.keyframes" :key="kf.id" type="button"
+                      @click="seekTo(kf.t_s)"
+                      class="text-left rounded-xl border border-line bg-card overflow-hidden hover:border-accent/60 active:translate-y-px transition-colors cursor-pointer">
+                      <div class="relative aspect-video bg-rail">
+                        <img v-if="kf.url" :src="kf.url" :alt="'关键帧 ' + fmtT(kf.t_s)" loading="lazy"
+                          class="w-full h-full object-cover">
+                        <div v-else class="w-full h-full grid place-items-center text-[11px] text-railfg">
+                          帧图片文件不可用
+                        </div>
+                        <span class="absolute left-2 bottom-2 rounded bg-black/70 text-white font-mono text-[11px] px-1.5 py-0.5">
+                          {{ fmtT(kf.t_s) }}
+                        </span>
+                      </div>
+                      <div class="p-2.5 text-xs space-y-1">
+                        <div v-if="kf.ocr_text" class="text-fg leading-relaxed">
+                          <span class="text-mutefg">画面文字: </span>{{ kf.ocr_text }}
+                        </div>
+                        <div v-if="kf.visual_desc" class="text-mutefg leading-relaxed">
+                          <span class="text-mutefg/80">画面: </span>{{ kf.visual_desc }}
+                        </div>
+                        <div v-if="!kf.ocr_text && !kf.visual_desc" class="text-mutefg/70">未识别文字或画面描述</div>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </transition>
+    </div>
+  </transition>
+
+  <!-- 设置弹窗 -->
+  <div v-if="settingsOpen" @click.self="closeSettings()"
+    class="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+    role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-card border border-line shadow-2xl overflow-hidden">
+      <div class="flex items-center gap-2 px-6 py-4 border-b border-line shrink-0">
+        <h2 id="settingsTitle" class="text-base font-semibold tracking-tight">系统设置</h2>
+        <span class="text-xs text-mutefg">环境变量优先于此处配置 · 留空密钥即纯本地模式</span>
+        <button type="button" @click="closeSettings()" class="ml-auto rounded-lg px-2.5 h-8 text-xs text-mutefg hover:bg-canvas active:translate-y-px cursor-pointer">关闭</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto px-6 py-4">
+      <div v-if="envOverridden.length" class="mb-3 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+        以下配置项当前正被环境变量覆盖: <span class="font-mono">{{ envOverridden.join(', ') }}</span>
+      </div>
+
+      <div class="space-y-5 text-xs">
+        <div class="rounded-xl border border-line p-4 space-y-3">
+          <div class="flex items-center gap-2">
+            <span class="font-semibold text-sm">文本大模型</span>
+            <span class="text-mutefg">总结、知识卡片与问答归纳</span>
+            <button type="button" @click="testConn('text')" class="ml-auto rounded-lg border border-line px-2.5 h-7 font-medium hover:bg-canvas active:translate-y-px cursor-pointer">测试连通</button>
+          </div>
+          <div class="grid sm:grid-cols-3 gap-2.5">
+            <input v-model="settingsForm.text_base_url" placeholder="Base URL（如 http://localhost:11434/v1）" class="sm:col-span-2 rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+            <input v-model="settingsForm.text_model" placeholder="模型名（如 qwen2.5:7b）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+          </div>
+          <input v-model="settingsForm.text_api_key" type="text" autocomplete="off" placeholder="API Key（本地 Ollama 可留空；若显示 **** 表示已配置）" class="w-full rounded-lg border border-line bg-canvas/60 px-3 h-8 font-mono focus:border-accent">
+          <div v-if="testResults.text.msg" :class="testResults.text.ok === true ? 'text-emerald-600' : (testResults.text.ok === false ? 'text-danger' : 'text-mutefg')">{{ testResults.text.msg }}</div>
+        </div>
+
+        <div class="rounded-xl border border-line p-4 space-y-3">
+          <div class="flex items-center gap-2">
+            <span class="font-semibold text-sm">视觉理解模型</span>
+            <span class="text-mutefg">关键帧 OCR 与画面描述（留空 URL/Key 时复用文本配置）</span>
+            <button type="button" @click="testConn('vision')" class="ml-auto rounded-lg border border-line px-2.5 h-7 font-medium hover:bg-canvas active:translate-y-px cursor-pointer">测试连通</button>
+          </div>
+          <div class="grid sm:grid-cols-3 gap-2.5">
+            <input v-model="settingsForm.vision_base_url" placeholder="Vision Base URL（可选）" class="sm:col-span-2 rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+            <input v-model="settingsForm.vision_model" placeholder="视觉模型名（如 glm-4.6v-flash）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+          </div>
+          <input v-model="settingsForm.vision_api_key" type="text" autocomplete="off" placeholder="Vision API Key（可选）" class="w-full rounded-lg border border-line bg-canvas/60 px-3 h-8 font-mono focus:border-accent">
+          <div v-if="testResults.vision.msg" :class="testResults.vision.ok === true ? 'text-emerald-600' : (testResults.vision.ok === false ? 'text-danger' : 'text-mutefg')">{{ testResults.vision.msg }}</div>
+        </div>
+
+        <div class="rounded-xl border border-line p-4 space-y-3">
+          <div class="flex items-center gap-2">
+            <span class="font-semibold text-sm">向量嵌入</span>
+            <span class="text-mutefg">默认本地 ONNXRuntime（零 PyTorch）</span>
+            <button type="button" @click="testConn('embed')" class="ml-auto rounded-lg border border-line px-2.5 h-7 font-medium hover:bg-canvas active:translate-y-px cursor-pointer">测试嵌入</button>
+          </div>
+          <div class="grid sm:grid-cols-3 gap-2.5">
+            <select v-model="settingsForm.embed_mode" class="rounded-lg border border-line bg-card px-2.5 h-8 cursor-pointer">
+              <option value="local">local（本地 fastembed）</option>
+              <option value="api">api（OpenAI 兼容）</option>
+            </select>
+            <input v-model="settingsForm.embed_model" placeholder="嵌入模型（BAAI/bge-small-zh-v1.5）" class="sm:col-span-2 rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+          </div>
+          <div class="grid sm:grid-cols-2 gap-2.5">
+            <input v-model="settingsForm.embed_base_url" placeholder="Embed Base URL（仅 api 模式）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+            <input v-model="settingsForm.embed_api_key" type="text" autocomplete="off" placeholder="Embed API Key（仅 api 模式）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 font-mono focus:border-accent">
+          </div>
+          <div v-if="testResults.embed.msg" :class="testResults.embed.ok === true ? 'text-emerald-600' : (testResults.embed.ok === false ? 'text-danger' : 'text-mutefg')">{{ testResults.embed.msg }}</div>
+        </div>
+
+        <div class="rounded-xl border border-line p-4 grid sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-mutefg mb-1" for="cfg_whisper_model">Whisper 模型</label>
+            <select id="cfg_whisper_model" v-model="settingsForm.whisper_model" class="w-full rounded-lg border border-line bg-card px-2.5 h-8 cursor-pointer">
+              <option v-for="m in whisperModelOptions" :key="m" :value="m">{{ m }}</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-mutefg mb-1" for="cfg_export_dir">默认 Obsidian 导出目录</label>
+            <input id="cfg_export_dir" v-model="settingsForm.export_dir" placeholder="留空则恢复默认 data/export" class="w-full rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+          </div>
+        </div>
+      </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-line bg-card shrink-0">
+        <button type="button" @click="closeSettings()" class="rounded-lg border border-line px-4 h-9 text-sm font-medium hover:bg-canvas active:translate-y-px cursor-pointer">取消</button>
+        <button type="button" @click="saveSettingsForm()" class="rounded-lg bg-accent text-white px-4 h-9 text-sm font-medium hover:bg-blue-700 active:translate-y-px cursor-pointer">保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 提示 -->
+  <div v-if="toastMsg" role="status"
+    class="fixed right-6 bottom-6 z-50 rounded-lg bg-fg text-white text-sm px-4 py-2.5 shadow-xl">
+    {{ toastMsg }}
   </div>
 </div>
 
-<div id="toast" role="status"
-  class="fixed right-6 bottom-6 z-50 hidden rounded-lg bg-fg text-white text-sm px-4 py-2.5 shadow-xl"></div>
-
-<script>
-const $ = s => document.querySelector(s);
-const fmtT = s => { s = Math.floor(s || 0); return String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0'); };
-const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.remove('hidden');
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.add('hidden'), 4000); };
-
-const dot = c => `<span class="w-1.5 h-1.5 rounded-full ${c} shrink-0"></span>`;
-const BADGES = {
-  done:        ['已入库', dot('bg-emerald-500'), 'text-mutefg'],
-  error:       ['出错',   dot('bg-danger'),      'text-danger'],
-  pending_link:['待解析', dot('bg-amber-500'),   'text-amber-700'],
-  new:         ['排队中', dot('bg-stone-400'),   'text-mutefg'],
-  transcribed: ['已转写', dot('bg-sky-500'),     'text-mutefg'],
-  keyed:       ['已抽帧', dot('bg-sky-500'),     'text-mutefg'],
-  visioned:    ['已识图', dot('bg-sky-500'),     'text-mutefg'],
-  chunked:     ['已分块', dot('bg-sky-500'),     'text-mutefg'],
-  processing:  ['处理中', dot('bg-accent motion-safe:animate-pulse'), 'text-accent font-medium'],
-};
-const badge = (s, running) => {
-  if (running) s = 'processing';
-  const [t, d, cls] = BADGES[s] || [s, dot('bg-stone-400'), 'text-mutefg'];
-  return `<span class="inline-flex items-center gap-1.5 whitespace-nowrap text-xs ${cls}">${d}${t}</span>`;
-};
-
-$('#hostPort').textContent = window.location.host || '127.0.0.1:8765';
-
-const SETTING_KEYS = [
-  'text_base_url', 'text_api_key', 'text_model',
-  'vision_base_url', 'vision_api_key', 'vision_model',
-  'embed_mode', 'embed_model', 'embed_base_url', 'embed_api_key',
-  'whisper_model', 'export_dir',
-];
-
-let defaultExportDir = 'data/export';
-async function loadSettingsState() {
-  try {
-    const r = await (await fetch('/api/settings')).json();
-    if (r.settings && r.settings.export_dir) defaultExportDir = r.settings.export_dir;
-    const modeOk = r.text_configured || r.vision_configured;
-    $('#modeBadge').innerHTML = modeOk
-      ? `${dot('bg-emerald-500')} 模型已配置`
-      : `${dot('bg-stone-400')} 纯本地 Zero-Key 模式`;
-    return r;
-  } catch (e) { return null; }
-}
-
-async function openSettings() {
-  ['text', 'vision', 'embed'].forEach(k => { $('#test_res_' + k).textContent = ''; });
-  const r = await loadSettingsState();
-  if (r && r.settings) {
-    SETTING_KEYS.forEach(k => {
-      const el = $('#cfg_' + k);
-      if (el) el.value = r.settings[k] || '';
-    });
-  }
-  $('#settingsModal').classList.remove('hidden');
-}
-function closeSettings() { $('#settingsModal').classList.add('hidden'); }
-$('#settingsModal').addEventListener('click', e => { if (e.target === $('#settingsModal')) closeSettings(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#settingsModal').classList.contains('hidden')) closeSettings(); });
-
-function collectSettingsPatch() {
-  const patch = {};
-  SETTING_KEYS.forEach(k => {
-    const el = $('#cfg_' + k);
-    if (el) patch[k] = el.value.trim();
-  });
-  return patch;
-}
-
-async function saveSettingsForm() {
-  try {
-    const resp = await fetch('/api/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(collectSettingsPatch()),
-    });
-    const r = await resp.json();
-    if (r.ok) {
-      if (r.settings && r.settings.export_dir) {
-        defaultExportDir = r.settings.export_dir;
-        localStorage.setItem('vkExportDir', r.settings.export_dir);
-      } else {
-        localStorage.removeItem('vkExportDir');
-      }
-      const envKeys = r.env_overridden || [];
-      toast(envKeys.length ? `设置已保存（环境变量正覆盖: ${envKeys.join(', ')}）` : '设置已保存');
-      closeSettings();
-      loadSettingsState();
-    } else {
-      toast(r.message || '保存失败');
-    }
-  } catch (e) { toast('保存失败：' + e); }
-}
-
-async function testConn(kind) {
-  const box = $('#test_res_' + kind);
-  box.className = 'text-mutefg';
-  box.textContent = '探测中…';
-  try {
-    const r = await (await fetch('/api/settings/test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind, overrides: collectSettingsPatch() }),
-    })).json();
-    box.className = r.ok ? 'text-emerald-600' : 'text-danger';
-    box.textContent = r.message || (r.ok ? '连接成功' : '连接失败');
-  } catch (e) {
-    box.className = 'text-danger';
-    box.textContent = '请求失败：' + e;
-  }
-}
-
-async function submitLinks() {
-  const text = $('#links').value.trim();
-  if (!text) return toast('先粘贴链接');
-  const b = $('#btnSubmit'); b.disabled = true;
-  try {
-    const r = await (await fetch('/api/submit', { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })).json();
-    if (r.ok) { toast(`已收录：自动处理 ${r.queued} 件，抖音待解析 ${r.douyin} 件`); $('#links').value = ''; }
-    else toast(r.message || '提交失败');
-  } catch (e) { toast('请求失败：' + e); }
-  finally { b.disabled = false; refresh(); }
-}
-async function processInbox() {
-  const r = await (await fetch('/api/process-inbox', { method: 'POST' })).json();
-  toast(r.message || `已排队 ${r.queued} 件`); refresh();
-}
-async function ask() {
-  const q = $('#question').value.trim(); if (!q) return;
-  $('#askOut').innerHTML = `<div class="animate-pulse space-y-2" aria-busy="true">
-    <div class="h-3 rounded bg-canvas border border-line w-11/12"></div>
-    <div class="h-3 rounded bg-canvas border border-line w-4/5"></div>
-    <div class="h-3 rounded bg-canvas border border-line w-2/3"></div></div>`;
-  try {
-    const r = await (await fetch('/api/ask', { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q }) })).json();
-    const ans = esc(r.answer || '').replace(/\[(.+?)\s+(\d{1,2}:\d{2})\]/g,
-      '<span class="font-mono text-[11px] text-accent bg-accentsoft rounded px-1 py-px whitespace-nowrap">[$1 $2]</span>')
-      .replace(/\[(\d{1,2}:\d{2})\]/g,
-      '<span class="font-mono text-[11px] text-accent bg-accentsoft rounded px-1 py-px whitespace-nowrap">[$1]</span>');
-    const cards = (r.cards || []).map(c => `
-      <div class="rounded-xl border border-line px-3 py-2.5 bg-canvas/50">
-        <div class="flex items-center gap-2">
-          <span class="text-[11px] text-accent font-medium shrink-0">卡片</span>
-          <span class="text-xs font-medium truncate flex-1" title="${esc(c.title)}">${esc(c.point)}</span>
-          <span class="font-mono text-[11px] text-mutefg shrink-0">${fmtT(c.t_s)} · ${esc(c.title.slice(0, 14))}</span>
-        </div>
-        <div class="text-xs text-mutefg mt-1 leading-relaxed">${esc(c.detail)}</div>
-      </div>`).join('');
-    const hits = r.hits.map(h =>
-      `<div class="flex gap-2 items-baseline py-1.5 border-t border-line/70 first:border-0">
-         <span class="font-mono text-[11px] text-mutefg bg-canvas border border-line rounded px-1.5 py-0.5 whitespace-nowrap shrink-0">${fmtT(h.start_s)}</span>
-         <div class="min-w-0 text-xs leading-relaxed"><span class="text-fg font-medium">${esc(h.title)}</span>
-         <div class="text-mutefg mt-0.5">${esc(h.text.slice(0, 110))}</div></div></div>`).join('');
-    $('#askOut').innerHTML = (r.answer
-      ? `<div class="rounded-xl border border-line bg-canvas/50 px-3.5 py-3 text-sm leading-relaxed whitespace-pre-line">${ans}</div>` : '')
-      + (cards ? `<div class="mt-3 space-y-1.5">${cards}</div>` : '')
-      + (hits ? `<div class="mt-3"><div class="text-[11px] text-mutefg mb-1">引用片段</div>${hits}</div>` : '');
-  } catch (e) { $('#askOut').innerHTML = `<div class="text-xs text-danger">问讯失败：${esc(String(e))}</div>`; }
-}
-async function retry(id) { await fetch(`/api/retry/${id}`, { method: 'POST' }); toast('已重新排队'); refresh(); }
-async function exportObsidian() {
-  const def = localStorage.getItem('vkExportDir') || defaultExportDir;
-  const out = prompt('导出到哪个文件夹？（Obsidian 库内目录）', def);
-  if (!out) return;
-  localStorage.setItem('vkExportDir', out);
-  toast('导出中…');
-  const resp = await fetch('/api/export', { method: 'POST',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ out }) });
-  const r = await resp.json();
-  toast(r.ok ? `已导出 ${r.count} 个笔记到 ${out}` : (r.message || '导出失败'));
-}
-async function del(id) {
-  if (!confirm('确定删除该条目？sources/ 内由本工具下载的源文件会一并清除。')) return;
-  await fetch(`/api/delete/${id}`, { method: 'POST' }); toast('已删除'); refresh();
-}
-
-const iconBtn = (path, cls, title, onclick) =>
-  `<button onclick="${onclick}" title="${title}" aria-label="${title}"
-     class="w-7 h-7 grid place-items-center rounded-md text-mutefg ${cls} transition-colors active:scale-95 cursor-pointer">
-     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${path}</svg></button>`;
-const IC_RETRY = '<path d="M3 12a9 9 0 1 1 9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 22v-6h6"/>';
-const IC_TRASH = '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>';
-
-async function refresh() {
-  try {
-    const r = await (await fetch('/api/works')).json();
-    const rows = r.works, cur = r.queue.current;
-    $('#worksBody').innerHTML = rows.map(w => {
-      const running = cur === w.id;
-      const acts =
-        (w.status === 'error' || w.status === 'pending_link'
-          ? iconBtn(IC_RETRY, 'hover:bg-canvas hover:text-accent', '重试', `retry(${w.id})`) : '') +
-        iconBtn(IC_TRASH, 'hover:bg-red-50 hover:text-danger', '删除', `del(${w.id})`);
-      return `<tr class="border-b border-line/70 last:border-0 transition-colors ${running ? 'bg-accentsoft/70' : 'hover:bg-canvas/70'}">
-        <td class="py-2.5 px-3 font-mono text-xs text-mutefg tabular-nums">${String(w.id).padStart(4,'0')}</td>
-        <td class="py-2.5 px-3">${badge(w.status, running)}</td>
-        <td class="py-2.5 px-3 max-w-[400px]"><div class="truncate" title="${esc(w.title)}">${esc(w.title || '（未命名）')}</div>${w.error ? `<div class="text-xs text-danger mt-0.5 truncate" title="${esc(w.error)}">${esc(w.error)}</div>` : ''}</td>
-        <td class="py-2.5 px-3 font-mono text-xs text-mutefg tabular-nums whitespace-nowrap">${fmtT(w.duration_s)}</td>
-        <td class="py-2.5 px-3 font-mono text-xs text-mutefg tabular-nums whitespace-nowrap">${w.chunks} / ${w.keyframes}</td>
-        <td class="py-2.5 px-3 text-right whitespace-nowrap">${acts}</td>
-      </tr>`;
-    }).join('');
-    $('#worksEmpty').classList.toggle('hidden', rows.length > 0);
-
-    const q = r.queue, busy = q.current != null;
-    const qTxt = busy
-      ? `<span class="text-emerald-400">●</span> <span class="text-white/90">编目 #${String(q.current).padStart(4,'0')}</span> · 等待 ${q.waiting}`
-      : `<span class="text-railfg/60">●</span> 空闲`;
-    $('#queueCard').innerHTML = qTxt;
-    const qPill = busy
-      ? `${dot('bg-emerald-500 motion-safe:animate-pulse')} 编目中 #${String(q.current).padStart(4,'0')} · 余 ${q.waiting}`
-      : `${dot('bg-mutefg/50')} 队列空闲`;
-    $('#queueBadge').innerHTML = qPill;
-    $('#queueBadgeDesktop').innerHTML = qPill;
-
-    const done = rows.filter(w => w.status === 'done').length,
-          err  = rows.filter(w => w.status === 'error').length;
-    $('#statWorks').textContent = rows.length;
-    $('#statChunks').textContent = rows.reduce((a, w) => a + w.chunks, 0);
-    $('#statNotes').textContent = rows.reduce((a, w) => a + (w.notes || 0), 0);
-    $('#statFrames').textContent = rows.reduce((a, w) => a + w.keyframes, 0);
-    $('#statStates').innerHTML = `<span class="text-emerald-600">${done}</span> <span class="text-line font-normal">/</span> <span class="${err ? 'text-danger' : 'text-line'}">${err}</span>`;
-  } catch (e) {}
-}
-async function pollLog() {
-  try {
-    const r = await (await fetch('/api/logs?n=60')).json();
-    const el = $('#log');
-    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
-    el.innerHTML = r.lines.map(l => {
-      const s = esc(l);
-      if (l.includes('ERROR') || l.includes('Traceback')) return `<span class="log-err">${s}</span>`;
-      if (l.includes('WARNING')) return `<span class="log-warn">${s}</span>`;
-      if (l.includes('完成') || l.includes('✅')) return `<span class="log-ok">${s}</span>`;
-      return s;
-    }).join('\n');
-    if (atBottom) el.scrollTop = el.scrollHeight;
-  } catch (e) {}
-}
-loadSettingsState(); refresh(); pollLog();
-setInterval(refresh, 3000); setInterval(pollLog, 2500);
-</script>
+<script type="module" src="/static/app.js"></script>
 </body>
 </html>

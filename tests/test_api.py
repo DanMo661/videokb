@@ -284,12 +284,28 @@ def test_works_search_ask_zerokey_and_static_ui(monkeypatch):
 
         r_idx = client.get("/")
         assert r_idx.status_code == 200
-        assert "openSettings" in r_idx.text
-        assert "localStorage.setItem('vkExportDir'" in r_idx.text
-        assert "env_overridden" in r_idx.text
-        assert "window.location.host" in r_idx.text
-        assert "黄仁勋" not in r_idx.text
-        assert "解析抖音队列" not in r_idx.text
+        assert r_idx.headers["content-type"].startswith("text/html")
+        r_app = client.get("/static/app.js")
+        assert r_app.status_code == 200
+        assert "javascript" in r_app.headers["content-type"]
+        r_css = client.get("/static/styles.css")
+        assert r_css.status_code == 200
+        assert "text/css" in r_css.headers["content-type"]
+        r_vue = client.get("/static/vue.esm-browser.prod.js")
+        assert r_vue.status_code == 200
+        assert "javascript" in r_vue.headers["content-type"]
+        r_tw = client.get("/static/tailwind.js")
+        assert r_tw.status_code == 200
+        assert "javascript" in r_tw.headers["content-type"]
+
+        ui_bundle = r_idx.text + "\n" + r_app.text
+        assert "openSettings" in ui_bundle
+        assert "localStorage.setItem('vkExportDir'" in ui_bundle
+        assert "env_overridden" in ui_bundle
+        assert "window.location.host" in ui_bundle
+        assert "v-html" not in ui_bundle
+        assert "黄仁勋" not in ui_bundle
+        assert "解析抖音队列" not in ui_bundle
 
         r_ann = client.get("/static/annotate.html")
         assert r_ann.status_code == 200

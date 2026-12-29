@@ -17,6 +17,7 @@ import json
 import sqlite3
 import sys
 import time
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
@@ -40,11 +41,11 @@ RECALL_KS = (1, 5)
 
 
 def _main_fingerprint():
-    c = db.connect(_main_db())
-    fp = (c.execute("SELECT COUNT(*) FROM works WHERE status='done'").fetchone()[0],
-          c.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
-    c.close()
-    return fp
+    with closing(db.connect(_main_db())) as c:
+        return (
+            c.execute("SELECT COUNT(*) FROM works WHERE status='done'").fetchone()[0],
+            c.execute("SELECT COUNT(*) FROM chunks").fetchone()[0],
+        )
 
 
 def build_eval_db(strategy: str, force: bool = False) -> Path:
@@ -54,46 +55,46 @@ def build_eval_db(strategy: str, force: bool = False) -> Path:
     out = eval_dir / f"chunks_{strategy}.sqlite"
     fp = _main_fingerprint()
     if out.exists() and not force:
-        check = sqlite3.connect(out)
-        try:
-            row = check.execute("SELECT works, chunks FROM meta").fetchone()
-        except sqlite3.OperationalError:
-            row = None
-        check.close()
+        with closing(sqlite3.connect(out)) as check:
+            try:
+                row = check.execute("SELECT works, chunks FROM meta").fetchone()
+            except sqlite3.OperationalError:
+                row = None
         if row == fp:
             return out
         out.unlink()  # 指纹不匹配，强制重建
     eval_dir.mkdir(parents=True, exist_ok=True)
-    ev = sqlite3.connect(out)
-    ev.execute("ATTACH DATABASE ? AS m", (str(main_db),))
-    ev.execute("CREATE TABLE works AS SELECT id,status,title,source_ref,duration_s FROM m.works")
-    ev.execute("CREATE TABLE segments AS SELECT work_id,idx,start_s,end_s,text FROM m.segments")
-    ev.execute("CREATE TABLE keyframes AS SELECT work_id,t_s,path,ocr_text,visual_desc FROM m.keyframes")
-    ev.execute("""CREATE TABLE chunks (work_id INTEGER, idx INTEGER, start_s REAL, end_s REAL,
-                  asr_text TEXT, ocr_text TEXT, visual_text TEXT, text TEXT, embedding BLOB)""")
-    ev.execute("CREATE TABLE meta (works INTEGER, chunks INTEGER)")
-    ev.execute("INSERT INTO meta VALUES (?,?)", fp)
-    ev.commit()
-    works = ev.execute("SELECT id, duration_s FROM works WHERE status='done' ORDER BY id").fetchall()
-    t0 = time.time()
-    for wid, dur in works:
-        segs = [{"start": r[0], "end": r[1], "text": r[2]} for r in ev.execute(
-            "SELECT start_s, end_s, text FROM segments WHERE work_id=? ORDER BY idx", (wid,))]
-        kfs = [dict(zip(("t_s", "ocr_text", "visual_desc"), r)) for r in ev.execute(
-            "SELECT t_s, ocr_text, visual_desc FROM keyframes WHERE work_id=? ORDER BY t_s", (wid,))]
-        chunks = chunking.build_chunks(segs, kfs, dur, strategy)
-        if not chunks:
-            continue
-        vecs = embedder.embed([c["text"] for c in chunks])
-        for i, (c, v) in enumerate(zip(chunks, vecs)):
-            ev.execute(
-                "INSERT INTO chunks VALUES (?,?,?,?,?,?,?,?,?)",
-                (wid, i, c["start_s"], c["end_s"], c["asr_text"], c["ocr_text"],
-                 c["visual_text"], c["text"], embedder.to_blob(v)))
+    with closing(sqlite3.connect(out)) as ev:
+        ev.execute("ATTACH DATABASE ? AS m", (str(main_db),))
+        ev.execute("CREATE TABLE works AS SELECT id,status,title,source_ref,duration_s FROM m.works")
+        ev.execute("CREATE TABLE segments AS SELECT work_id,idx,start_s,end_s,text FROM m.segments")
+        ev.execute(
+            "CREATE TABLE keyframes AS SELECT work_id,t_s,path,ocr_text,visual_desc FROM m.keyframes"
+        )
+        ev.execute("""CREATE TABLE chunks (work_id INTEGER, idx INTEGER, start_s REAL, end_s REAL,
+                      asr_text TEXT, ocr_text TEXT, visual_text TEXT, text TEXT, embedding BLOB)""")
+        ev.execute("CREATE TABLE meta (works INTEGER, chunks INTEGER)")
+        ev.execute("INSERT INTO meta VALUES (?,?)", fp)
         ev.commit()
-    ev.execute("DETACH DATABASE m")
-    n = ev.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
-    ev.close()
+        works = ev.execute("SELECT id, duration_s FROM works WHERE status='done' ORDER BY id").fetchall()
+        t0 = time.time()
+        for wid, dur in works:
+            segs = [{"start": r[0], "end": r[1], "text": r[2]} for r in ev.execute(
+                "SELECT start_s, end_s, text FROM segments WHERE work_id=? ORDER BY idx", (wid,))]
+            kfs = [dict(zip(("t_s", "ocr_text", "visual_desc"), r)) for r in ev.execute(
+                "SELECT t_s, ocr_text, visual_desc FROM keyframes WHERE work_id=? ORDER BY t_s", (wid,))]
+            chunks = chunking.build_chunks(segs, kfs, dur, strategy)
+            if not chunks:
+                continue
+            vecs = embedder.embed([c["text"] for c in chunks])
+            for i, (c, v) in enumerate(zip(chunks, vecs)):
+                ev.execute(
+                    "INSERT INTO chunks VALUES (?,?,?,?,?,?,?,?,?)",
+                    (wid, i, c["start_s"], c["end_s"], c["asr_text"], c["ocr_text"],
+                     c["visual_text"], c["text"], embedder.to_blob(v)))
+            ev.commit()
+        ev.execute("DETACH DATABASE m")
+        n = ev.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
     print(f"[{strategy}] 分块库就绪: {len(works)} 作品 / {n} 块 ({time.time() - t0:.0f}s)")
     return out
 
@@ -142,74 +143,74 @@ def main() -> None:
     n_human = sum(1 for q in queries if q.get("source") == "human")
     print(f"评测集: {len(queries)} 条（human {n_human} / pilot {len(queries) - n_human}）")
 
-    conn = db.connect(_main_db())
-    corpus = {"works": conn.execute("SELECT COUNT(*) FROM works WHERE status='done'").fetchone()[0],
-              "chunks": conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]}
-    conn.close()
+    with closing(db.connect(_main_db())) as conn:
+        corpus = {
+            "works": conn.execute("SELECT COUNT(*) FROM works WHERE status='done'").fetchone()[0],
+            "chunks": conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0],
+        }
 
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
     per_query, summary = [], {}
 
     for strategy in strategies:
         db_path = build_eval_db(strategy, force=args.force_rebuild)
-        ev = sqlite3.connect(db_path)
-        ev.row_factory = sqlite3.Row
-        actual = ev.execute(
-            "SELECT (SELECT COUNT(*) FROM works WHERE status='done'), (SELECT COUNT(*) FROM chunks)"
-        ).fetchone()
-        for rname, (use_vec, use_lex) in retrievals.items():
-            key = f"{strategy}+{rname}"
-            m = {"span_ranks": [], "work_ranks": [], "r1_span": 0, "r5_span": 0,
-                 "r5_work": 0, "gold_frac": [], "ooc_scores": [], "pos_scores": []}
-            for q in queries:
-                hits = retrieve.search(q["query"], top_k=TOP_K,
-                                       use_vector=use_vec, use_lexical=use_lex, conn=ev)
-                rec = {"qid": q["qid"], "type": q["type"], "config": key,
-                       "hits": [{"work_id": h["work_id"], "start_s": h["start_s"],
-                                 "end_s": h["end_s"], "score": h["score"]} for h in hits]}
-                if q["type"] == "ooc":
-                    rec["top_score"] = hits[0]["score"] if hits else 0.0
-                    m["ooc_scores"].append(rec["top_score"])
-                else:
-                    rm = rank_metrics(hits, q["gold"])
-                    rec.update(rm)
-                    m["pos_scores"].append(rm["top_score"])
-                    if rm["span_rank"]:
-                        m["span_ranks"].append(rm["span_rank"])
-                    if rm["work_rank"]:
-                        m["work_ranks"].append(rm["work_rank"])
-                    m["r1_span"] += bool(rm["span_rank"] == 1)
-                    m["r5_span"] += bool(rm["span_rank"] and rm["span_rank"] <= 5)
-                    m["r5_work"] += bool(rm["work_rank"] and rm["work_rank"] <= 5)
-                    m["gold_frac"].append(rm["gold_found_frac"])
-                per_query.append(rec)
-            n_pos = len([q for q in queries if q["type"] != "ooc"])
-            n_ooc = len(queries) - n_pos
-            # 标准 MRR：未命中的 query 贡献 0，不许从分母里剔掉（P0-6 指标错误教训）
-            mrr_span = sum((1.0 / r if r else 0.0) for r in m["span_ranks"]) / max(1, n_pos)
-            mrr_work = sum((1.0 / r if r else 0.0) for r in m["work_ranks"]) / max(1, n_pos)
-            agg = {
-                "n_pos": n_pos, "n_ooc": n_ooc,
-                "mrr_span": round(mrr_span, 4),
-                "mrr_work": round(mrr_work, 4),
-                "success@1_span": round(m["r1_span"] / max(1, n_pos), 4),
-                "success@5_span": round(m["r5_span"] / max(1, n_pos), 4),
-                "success@5_work": round(m["r5_work"] / max(1, n_pos), 4),
-                "gold_coverage@10": round(float(np.mean(m["gold_frac"])) if m["gold_frac"] else 0, 4),
-                "pos_top_score_mean": round(float(np.mean(m["pos_scores"])) if m["pos_scores"] else 0, 4),
-                "ooc_top_score_mean": round(float(np.mean(m["ooc_scores"])) if m["ooc_scores"] else 0, 4),
-            }
-            # 拒答率随阈值 tau 扫描（ooc 分数应低于有答案分数）
-            taus = [0.35, 0.45, 0.55, 0.65]
-            agg["ooc_reject_rate"] = {
-                str(tau): round(sum(1 for s in m["ooc_scores"] if s < tau) / max(1, n_ooc), 4)
-                for tau in taus}
-            agg["corpus_actual"] = {"works": actual[0], "chunks": actual[1]}  # 实际检索语料口径（报告口径之外的真相）
-            summary[key] = agg
-            print(f"{key:28s} MRR(span)={agg['mrr_span']:.3f}  S@1={agg['success@1_span']:.3f}  "
-                  f"S@5(span)={agg['success@5_span']:.3f}  S@5(work)={agg['success@5_work']:.3f}  "
-                  f"goldCov@10={agg['gold_coverage@10']:.3f}")
-        ev.close()
+        with closing(sqlite3.connect(db_path)) as ev:
+            ev.row_factory = sqlite3.Row
+            actual = ev.execute(
+                "SELECT (SELECT COUNT(*) FROM works WHERE status='done'), (SELECT COUNT(*) FROM chunks)"
+            ).fetchone()
+            for rname, (use_vec, use_lex) in retrievals.items():
+                key = f"{strategy}+{rname}"
+                m = {"span_ranks": [], "work_ranks": [], "r1_span": 0, "r5_span": 0,
+                     "r5_work": 0, "gold_frac": [], "ooc_scores": [], "pos_scores": []}
+                for q in queries:
+                    hits = retrieve.search(q["query"], top_k=TOP_K,
+                                           use_vector=use_vec, use_lexical=use_lex, conn=ev)
+                    rec = {"qid": q["qid"], "type": q["type"], "config": key,
+                           "hits": [{"work_id": h["work_id"], "start_s": h["start_s"],
+                                     "end_s": h["end_s"], "score": h["score"]} for h in hits]}
+                    if q["type"] == "ooc":
+                        rec["top_score"] = hits[0]["score"] if hits else 0.0
+                        m["ooc_scores"].append(rec["top_score"])
+                    else:
+                        rm = rank_metrics(hits, q["gold"])
+                        rec.update(rm)
+                        m["pos_scores"].append(rm["top_score"])
+                        if rm["span_rank"]:
+                            m["span_ranks"].append(rm["span_rank"])
+                        if rm["work_rank"]:
+                            m["work_ranks"].append(rm["work_rank"])
+                        m["r1_span"] += bool(rm["span_rank"] == 1)
+                        m["r5_span"] += bool(rm["span_rank"] and rm["span_rank"] <= 5)
+                        m["r5_work"] += bool(rm["work_rank"] and rm["work_rank"] <= 5)
+                        m["gold_frac"].append(rm["gold_found_frac"])
+                    per_query.append(rec)
+                n_pos = len([q for q in queries if q["type"] != "ooc"])
+                n_ooc = len(queries) - n_pos
+                # 标准 MRR：未命中的 query 贡献 0，不许从分母里剔掉（P0-6 指标错误教训）
+                mrr_span = sum((1.0 / r if r else 0.0) for r in m["span_ranks"]) / max(1, n_pos)
+                mrr_work = sum((1.0 / r if r else 0.0) for r in m["work_ranks"]) / max(1, n_pos)
+                agg = {
+                    "n_pos": n_pos, "n_ooc": n_ooc,
+                    "mrr_span": round(mrr_span, 4),
+                    "mrr_work": round(mrr_work, 4),
+                    "success@1_span": round(m["r1_span"] / max(1, n_pos), 4),
+                    "success@5_span": round(m["r5_span"] / max(1, n_pos), 4),
+                    "success@5_work": round(m["r5_work"] / max(1, n_pos), 4),
+                    "gold_coverage@10": round(float(np.mean(m["gold_frac"])) if m["gold_frac"] else 0, 4),
+                    "pos_top_score_mean": round(float(np.mean(m["pos_scores"])) if m["pos_scores"] else 0, 4),
+                    "ooc_top_score_mean": round(float(np.mean(m["ooc_scores"])) if m["ooc_scores"] else 0, 4),
+                }
+                # 拒答率随阈值 tau 扫描（ooc 分数应低于有答案分数）
+                taus = [0.35, 0.45, 0.55, 0.65]
+                agg["ooc_reject_rate"] = {
+                    str(tau): round(sum(1 for s in m["ooc_scores"] if s < tau) / max(1, n_ooc), 4)
+                    for tau in taus}
+                agg["corpus_actual"] = {"works": actual[0], "chunks": actual[1]}  # 实际检索语料口径（报告口径之外的真相）
+                summary[key] = agg
+                print(f"{key:28s} MRR(span)={agg['mrr_span']:.3f}  S@1={agg['success@1_span']:.3f}  "
+                      f"S@5(span)={agg['success@5_span']:.3f}  S@5(work)={agg['success@5_work']:.3f}  "
+                      f"goldCov@10={agg['gold_coverage@10']:.3f}")
 
     runs_dir = _eval_dir() / "runs"
     runs_dir.mkdir(parents=True, exist_ok=True)

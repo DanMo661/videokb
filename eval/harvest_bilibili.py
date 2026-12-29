@@ -12,6 +12,7 @@ import re
 import sys
 import time
 import uuid
+from contextlib import closing
 from pathlib import Path
 
 import httpx
@@ -113,9 +114,8 @@ def main() -> None:
         print("没选到任何视频（接口异常或过滤全杀），退出")
         return
 
-    conn = db.connect(config.get_path("DB_PATH"))
-    existing = {r[0] for r in conn.execute("SELECT source_ref FROM works")}
-    conn.close()
+    with closing(db.connect(config.get_path("DB_PATH"))) as conn:
+        existing = {r[0] for r in conn.execute("SELECT source_ref FROM works")}
     queued = 0
     with httpx.Client(trust_env=False, timeout=15) as local_client:
         for domain, bvid, title, dur in picked:

@@ -1,0 +1,84 @@
+[v-cloak] {
+  display: none;
+}
+
+html {
+  background: #F6F6F4;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+:where(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid #2563EB;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+::selection {
+  background: #2563EB;
+  color: #FFFFFF;
+}
+
+::placeholder {
+  color: #A8A29E;
+}
+
+#log::-webkit-scrollbar,
+#worksScroll::-webkit-scrollbar,
+.vk-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+#log::-webkit-scrollbar-thumb {
+  background: #2E3552;
+  border-radius: 4px;
+}
+
+#worksScroll::-webkit-scrollbar-thumb,
+.vk-scroll::-webkit-scrollbar-thumb {
+  background: #D6D3D1;
+  border-radius: 4px;
+}
+
+.log-err {
+  color: #F87171;
+}
+
+.log-warn {
+  color: #FBBF24;
+}
+
+.log-ok {
+  color: #34D399;
+}
+
+.drawer-fade-enter-active,
+.drawer-fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.drawer-fade-enter-from,
+.drawer-fade-leave-to {
+  opacity: 0;
+}
+
+.drawer-slide-enter-active,
+.drawer-slide-leave-active {
+  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.drawer-slide-enter-from,
+.drawer-slide-leave-to {
+  transform: translateX(100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

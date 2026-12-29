@@ -1,8 +1,10 @@
 """Pure-httpx OpenAI-compatible LLM client with local Ollama & Zero-Key support."""
 from __future__ import annotations
 
+import json
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 from urllib.parse import urlparse
 
@@ -141,6 +143,26 @@ def _extract_content(payload: dict[str, Any]) -> str:
     return ""
 
 
+def _extract_delta_content(payload: dict[str, Any]) -> str:
+    choices = payload.get("choices") or []
+    if not choices or not isinstance(choices[0], dict):
+        return ""
+    delta = choices[0].get("delta")
+    if not isinstance(delta, dict):
+        return ""
+    content = delta.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = [
+            p.get("text", "")
+            for p in content
+            if isinstance(p, dict) and p.get("type") == "text"
+        ]
+        return "".join(parts)
+    return ""
+
+
 def _headers(api_key: str) -> dict[str, str]:
     headers = {"Content-Type": "application/json"}
     if api_key:
@@ -224,6 +246,101 @@ def chat(
 
 def chat_text(messages: list[dict[str, Any]], **kwargs: Any) -> str:
     return chat("text", messages, **kwargs)
+
+
+def chat_stream(
+    kind: str,
+    messages: list[dict[str, Any]],
+    *,
+    temperature: float = 0.3,
+    max_tokens: int = 800,
+    timeout: float = 120.0,
+    settings: dict[str, str] | None = None,
+) -> Iterator[str]:
+    """Stream text deltas from an OpenAI-compatible /chat/completions SSE endpoint."""
+    cfg = settings if settings is not None else config.load_settings()
+    base_url, api_key, model = _endpoint_parts(kind, cfg)
+    local = is_local_url(base_url)
+    if not base_url or (not local and not api_key):
+        raise RuntimeError(f"{kind} endpoint is not configured (Zero-Key local mode)")
+    if not model:
+        raise RuntimeError(f"{kind}_model is not configured")
+
+    url = base_url.rstrip("/") + "/chat/completions"
+    body = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "stream": True,
+    }
+    if not local:
+        _rate_limiter.acquire()
+
+    try:
+        saw_done = False
+        saw_finish = False
+        yielded_text = False
+        with (
+            _make_client(timeout, local) as client,
+            client.stream("POST", url, headers=_headers(api_key), json=body) as resp,
+        ):
+            if resp.status_code >= 400:
+                err_bytes = resp.read()
+                err_text = err_bytes.decode("utf-8", errors="replace")[:200]
+                if not local and (resp.status_code == 429 or resp.status_code >= 500):
+                    _rate_limiter.on_throttle()
+                raise RuntimeError(f"LLM stream HTTP {resp.status_code}: {err_text}")
+            for line in resp.iter_lines():
+                if not line:
+                    continue
+                raw = line.strip()
+                if not raw.startswith("data:"):
+                    continue
+                payload_str = raw[5:].strip()
+                if not payload_str:
+                    continue
+                if payload_str == "[DONE]":
+                    saw_done = True
+                    break
+                try:
+                    payload = json.loads(payload_str)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(payload, dict):
+                    continue
+                err_obj = payload.get("error")
+                if err_obj:
+                    if isinstance(err_obj, dict):
+                        err_msg = err_obj.get("message") or json.dumps(
+                            err_obj, ensure_ascii=False
+                        )
+                    else:
+                        err_msg = str(err_obj)
+                    if not local:
+                        _rate_limiter.on_throttle()
+                    raise RuntimeError(f"LLM stream error: {err_msg}")
+                choices = payload.get("choices") or []
+                if choices and isinstance(choices[0], dict) and choices[0].get("finish_reason") is not None:
+                    saw_finish = True
+                chunk = _extract_delta_content(payload)
+                if chunk:
+                    yielded_text = True
+                    yield chunk
+            if not saw_done and not saw_finish:
+                if not local:
+                    _rate_limiter.on_throttle()
+                raise RuntimeError("LLM 流式响应意外中断")
+            if not yielded_text:
+                raise RuntimeError("LLM 未返回有效内容")
+            if not local:
+                _rate_limiter.on_success()
+    except httpx.ConnectError as exc:
+        raise RuntimeError(f"无法连接 {url}: {exc}") from exc
+    except (httpx.TimeoutException, httpx.TransportError) as exc:
+        if not local:
+            _rate_limiter.on_throttle()
+        raise RuntimeError(f"LLM stream request failed: {exc}") from exc
 
 
 def chat_vision(

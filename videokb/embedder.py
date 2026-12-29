@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 from typing import Any
 
 import numpy as np
@@ -13,6 +14,7 @@ QUERY_PREFIX = "为这个句子生成表示以用于检索相关文章："
 
 _model: Any = None
 _model_key: tuple[str, str] | None = None
+_model_lock = threading.Lock()
 
 
 def _ensure_hf_endpoint() -> None:
@@ -29,18 +31,21 @@ def get_model():
     settings = config.load_settings()
     model_name = settings["embed_model"] or config.EMBED_MODEL
     models_dir = config.get_path("MODELS_DIR")
-    models_dir.mkdir(parents=True, exist_ok=True)
     key = (model_name, str(models_dir))
 
     if _model is not None and _model_key == key:
         return _model
 
-    _ensure_hf_endpoint()
-    from fastembed import TextEmbedding
+    with _model_lock:
+        if _model is not None and _model_key == key:
+            return _model
+        models_dir.mkdir(parents=True, exist_ok=True)
+        _ensure_hf_endpoint()
+        from fastembed import TextEmbedding
 
-    _model = TextEmbedding(model_name=model_name, cache_dir=str(models_dir))
-    _model_key = key
-    return _model
+        _model = TextEmbedding(model_name=model_name, cache_dir=str(models_dir))
+        _model_key = key
+        return _model
 
 
 def _l2_normalize(vecs: np.ndarray) -> np.ndarray:

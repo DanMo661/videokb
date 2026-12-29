@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import time as _time
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -48,39 +49,39 @@ def is_valid_http_url(url: str) -> bool:
 
 def add(target: str, title: str = "") -> list[int]:
     """Register a file / directory / direct URL. Returns new work ids (skips dups)."""
-    conn = connect()
-    ids: list[int] = []
-    if target.startswith(("http://", "https://")):
-        if not is_valid_http_url(target):
-            raise ValueError(f"无效视频链接: {target}")
-        if conn.execute("SELECT 1 FROM works WHERE source_ref=?", (target,)).fetchone():
-            return []
-        name = title or Path(httpx.URL(target).path).name or "video"
-        conn.execute(
-            "INSERT INTO works (source_type, source_ref, title) VALUES ('url',?,?)",
-            (target, name),
-        )
-        ids.append(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
-    else:
-        p = Path(target).expanduser().resolve()
-        files = sorted(p.iterdir()) if p.is_dir() else [p]
-        videos = [f for f in files if f.is_file() and f.suffix.lower() in VIDEO_EXTS]
-        if not videos:
-            raise SystemExit(f"没有找到视频文件: {p}")
-        for f in videos:
-            if conn.execute("SELECT 1 FROM works WHERE source_ref=?", (str(f),)).fetchone():
-                continue
-            if _dup_by_fingerprint(conn, f):
-                print(f"跳过疑似重复（时长/大小与已入库条目一致）: {f.name}")
-                continue
+    with closing(connect()) as conn:
+        ids: list[int] = []
+        if target.startswith(("http://", "https://")):
+            if not is_valid_http_url(target):
+                raise ValueError(f"无效视频链接: {target}")
+            if conn.execute("SELECT 1 FROM works WHERE source_ref=?", (target,)).fetchone():
+                return []
+            name = title or Path(httpx.URL(target).path).name or "video"
             conn.execute(
-                "INSERT INTO works (source_type, source_ref, file_path, size_bytes, title) "
-                "VALUES ('file',?,?,?,?)",
-                (str(f), str(f), f.stat().st_size, title or f.stem),
+                "INSERT INTO works (source_type, source_ref, title) VALUES ('url',?,?)",
+                (target, name),
             )
             ids.append(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
-    conn.commit()
-    return ids
+        else:
+            p = Path(target).expanduser().resolve()
+            files = sorted(p.iterdir()) if p.is_dir() else [p]
+            videos = [f for f in files if f.is_file() and f.suffix.lower() in VIDEO_EXTS]
+            if not videos:
+                raise SystemExit(f"没有找到视频文件: {p}")
+            for f in videos:
+                if conn.execute("SELECT 1 FROM works WHERE source_ref=?", (str(f),)).fetchone():
+                    continue
+                if _dup_by_fingerprint(conn, f):
+                    print(f"跳过疑似重复（时长/大小与已入库条目一致）: {f.name}")
+                    continue
+                conn.execute(
+                    "INSERT INTO works (source_type, source_ref, file_path, size_bytes, title) "
+                    "VALUES ('file',?,?,?,?)",
+                    (str(f), str(f), f.stat().st_size, title or f.stem),
+                )
+                ids.append(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+        conn.commit()
+        return ids
 
 
 def _download(conn, work_id: int, url: str) -> Path:
@@ -152,7 +153,11 @@ def _db_segs_kfs(conn, work_id: int):
 
 def process(work_id: int, strategy: str = "full", log=print) -> str:
     """Run all pending stages for one work. Supports Zero-Key local mode. Returns final status."""
-    conn = connect()
+    with closing(connect()) as conn:
+        return _process_with_conn(conn, work_id, strategy=strategy, log=log)
+
+
+def _process_with_conn(conn, work_id: int, strategy: str = "full", log=print) -> str:
     w = conn.execute("SELECT * FROM works WHERE id=?", (work_id,)).fetchone()
     if not w:
         raise SystemExit(f"work {work_id} 不存在")

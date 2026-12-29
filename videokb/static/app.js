@@ -1,0 +1,1467 @@
+import {
+  computed,
+  createApp,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  reactive,
+  ref,
+} from '/static/vue.esm-browser.prod.js';
+
+const SETTING_KEYS = [
+  'text_base_url', 'text_api_key', 'text_model',
+  'vision_base_url', 'vision_api_key', 'vision_model',
+  'embed_mode', 'embed_model', 'embed_base_url', 'embed_api_key',
+  'whisper_model', 'export_dir',
+];
+
+const BASE_WHISPER_MODELS = [
+  'tiny', 'tiny.en',
+  'base', 'base.en',
+  'small', 'small.en',
+  'medium', 'medium.en',
+  'large-v1', 'large-v2', 'large-v3', 'large-v3-turbo', 'turbo',
+  'distil-small.en', 'distil-medium.en', 'distil-large-v2', 'distil-large-v3',
+];
+
+const MAX_CITE_SPAN = 340;
+
+const BADGE_MAP = {
+  done: { label: '已入库', dotCls: 'bg-emerald-500', textCls: 'text-mutefg' },
+  error: { label: '出错', dotCls: 'bg-danger', textCls: 'text-danger' },
+  pending_link: { label: '待解析', dotCls: 'bg-amber-500', textCls: 'text-amber-700' },
+  new: { label: '排队中', dotCls: 'bg-stone-400', textCls: 'text-mutefg' },
+  transcribed: { label: '已转写', dotCls: 'bg-sky-500', textCls: 'text-mutefg' },
+  keyed: { label: '已抽帧', dotCls: 'bg-sky-500', textCls: 'text-mutefg' },
+  visioned: { label: '已识图', dotCls: 'bg-sky-500', textCls: 'text-mutefg' },
+  chunked: { label: '已分块', dotCls: 'bg-sky-500', textCls: 'text-mutefg' },
+  processing: { label: '处理中', dotCls: 'bg-accent motion-safe:animate-pulse', textCls: 'text-accent font-medium' },
+};
+
+function fmtT(seconds) {
+  const raw = typeof seconds === 'boolean' ? 0 : Number(seconds);
+  const s = Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h > 0) {
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+  }
+  return String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+}
+
+function isValidTimeParts(timeStr) {
+  const parts = String(timeStr || '').split(':').map(Number);
+  if (parts.some((n) => Number.isNaN(n) || n < 0)) return false;
+  if (parts.length === 2) return parts[1] < 60;
+  if (parts.length === 3) return parts[1] < 60 && parts[2] < 60;
+  return false;
+}
+
+function parseTimeStr(str) {
+  const parts = String(str || '').split(':').map(Number);
+  if (parts.some((n) => Number.isNaN(n) || n < 0)) return 0;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 0;
+}
+
+function buildExternalUrl(sourceRef, tSeconds) {
+  const ref = String(sourceRef || '').trim();
+  if (!/^https?:\/\//i.test(ref)) return '';
+  try {
+    const u = new URL(ref);
+    const host = u.hostname.toLowerCase();
+    const rawSec = typeof tSeconds === 'boolean' ? 0 : Number(tSeconds);
+    const sec = Number.isFinite(rawSec) ? Math.max(0, Math.floor(rawSec)) : 0;
+    const isBili = host === 'b23.tv' || host.endsWith('.b23.tv')
+      || ((host === 'bilibili.com' || host.endsWith('.bilibili.com'))
+          && /\/(?:video\/|BV[\w]+|av\d+)/i.test(u.pathname));
+    if (isBili) {
+      u.searchParams.set('t', String(sec));
+      return u.toString();
+    }
+    const isYt = host === 'youtu.be' || host.endsWith('.youtu.be')
+      || host === 'youtube.com' || host.endsWith('.youtube.com');
+    if (isYt) {
+      u.searchParams.set('t', `${sec}s`);
+      return u.toString();
+    }
+    return ref;
+  } catch {
+    return '';
+  }
+}
+
+function matchCandidateWork(citeTitle, tSeconds, hits, cards, worksList) {
+  const candidates = [];
+  for (const h of (hits || [])) {
+    candidates.push({ work_id: h.work_id, title: String(h.title || ''), t: Number(h.start_s || 0) });
+  }
+  for (const c of (cards || [])) {
+    candidates.push({ work_id: c.work_id, title: String(c.title || ''), t: Number(c.t_s || 0) });
+  }
+
+  const target = String(citeTitle || '').trim();
+  if (!target) {
+    if (!candidates.length) return { workId: null, title: '' };
+    let best = candidates[0];
+    let bestDiff = Math.abs(best.t - tSeconds);
+    for (const cand of candidates) {
+      const diff = Math.abs(cand.t - tSeconds);
+      if (diff < bestDiff) {
+        best = cand;
+        bestDiff = diff;
+      }
+    }
+    return { workId: best.work_id, title: best.title };
+  }
+
+  const pickBest = (list) => {
+    if (!list.length) return null;
+    let best = list[0];
+    let bestDiff = Math.abs(best.t - tSeconds);
+    for (const item of list) {
+      const diff = Math.abs(item.t - tSeconds);
+      if (diff < bestDiff) {
+        best = item;
+        bestDiff = diff;
+      }
+    }
+    return best;
+  };
+
+  const exact = pickBest(candidates.filter((c) => c.title.trim() === target));
+  if (exact) return { workId: exact.work_id, title: exact.title };
+
+  const normWorks = (worksList || [])
+    .map((w) => ({ id: w.id, title: String(w.title || '').trim() }))
+    .filter((w) => w.title);
+
+  const exactW = normWorks.find((w) => w.title === target);
+  if (exactW) return { workId: exactW.id, title: exactW.title };
+
+  const prefix = pickBest(candidates.filter(
+    (c) => c.title && (c.title.trim().startsWith(target) || target.startsWith(c.title.trim())),
+  ));
+  if (prefix) return { workId: prefix.work_id, title: prefix.title };
+
+  const incl = pickBest(candidates.filter(
+    (c) => c.title && (c.title.trim().includes(target) || target.includes(c.title.trim())),
+  ));
+  if (incl) return { workId: incl.work_id, title: incl.title };
+
+  const prefixW = normWorks.find((w) => w.title.startsWith(target) || target.startsWith(w.title));
+  if (prefixW) return { workId: prefixW.id, title: prefixW.title };
+
+  const inclW = normWorks.find((w) => w.title.includes(target) || target.includes(w.title));
+  if (inclW) return { workId: inclW.id, title: inclW.title };
+
+  return { workId: null, title: target };
+}
+
+function matchKnownTitleAt(text, pos, knownTitles, knownFirstChars) {
+  if (text[pos] !== '[' || pos + 2 >= text.length) return null;
+  if (!knownTitles.length || !knownFirstChars.has(text[pos + 1])) return null;
+  const quickClose = text.indexOf(']', pos + 1);
+  if (quickClose === -1 || quickClose - pos > MAX_CITE_SPAN) return null;
+  for (const title of knownTitles) {
+    if (!title || !text.startsWith(title, pos + 1)) continue;
+    const afterOffset = pos + 1 + title.length;
+    const tail = text.slice(afterOffset, Math.min(text.length, afterOffset + 24));
+    const tm = tail.match(/^[ \t]+(\d{1,3}:\d{2}(?::\d{2})?)\]/);
+    if (tm && isValidTimeParts(tm[1])) {
+      return { title, timeStr: tm[1], endPos: afterOffset + tm[0].length };
+    }
+  }
+  return null;
+}
+
+function buildBracketPairs(text) {
+  const closeMap = new Int32Array(text.length);
+  closeMap.fill(-1);
+  const stack = [];
+  for (let idx = 0; idx < text.length; idx += 1) {
+    const ch = text[idx];
+    if (ch === '\n' || ch === '\r') {
+      stack.length = 0;
+    } else if (ch === '[') {
+      stack.push(idx);
+    } else if (ch === ']') {
+      if (stack.length > 0) {
+        const openIdx = stack.pop();
+        if (idx - openIdx <= MAX_CITE_SPAN) {
+          closeMap[openIdx] = idx;
+        }
+      }
+    }
+  }
+  return closeMap;
+}
+
+function parseAnswerSegments(answerText, hits, cards, worksList = []) {
+  const text = String(answerText || '');
+  if (!text) return [];
+
+  const titleSet = new Set();
+  for (const h of (hits || [])) {
+    if (h && h.title) titleSet.add(String(h.title).trim());
+  }
+  for (const c of (cards || [])) {
+    if (c && c.title) titleSet.add(String(c.title).trim());
+  }
+  for (const w of (worksList || [])) {
+    if (w && w.title) titleSet.add(String(w.title).trim());
+  }
+  const knownTitles = Array.from(titleSet)
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  const knownFirstChars = new Set(knownTitles.map((t) => t[0]));
+  const closeMap = buildBracketPairs(text);
+
+  const out = [];
+  let textStart = 0;
+  let i = 0;
+
+  const pushText = (endIdx) => {
+    if (endIdx > textStart) {
+      const chunk = text.slice(textStart, endIdx);
+      if (out.length && out[out.length - 1].type === 'text') {
+        out[out.length - 1].text += chunk;
+      } else {
+        out.push({ type: 'text', text: chunk });
+      }
+    }
+  };
+
+  while (i < text.length) {
+    if (text[i] !== '[') {
+      i += 1;
+      continue;
+    }
+
+    let citeTitle = '';
+    let timeStr = '';
+    let endPos = -1;
+
+    const knownMatch = matchKnownTitleAt(text, i, knownTitles, knownFirstChars);
+    if (knownMatch) {
+      citeTitle = knownMatch.title;
+      timeStr = knownMatch.timeStr;
+      endPos = knownMatch.endPos;
+    } else {
+      const closePos = closeMap[i];
+      if (closePos > i) {
+        const inner = text.slice(i + 1, closePos);
+        const mTitleTime = inner.match(/^(.+?)[ \t]+(\d{1,3}:\d{2}(?::\d{2})?)$/);
+        const mOnlyTime = inner.match(/^(\d{1,3}:\d{2}(?::\d{2})?)$/);
+        if (mTitleTime && isValidTimeParts(mTitleTime[2])) {
+          citeTitle = mTitleTime[1].trim();
+          timeStr = mTitleTime[2];
+          endPos = closePos + 1;
+        } else if (mOnlyTime && isValidTimeParts(mOnlyTime[1])) {
+          citeTitle = '';
+          timeStr = mOnlyTime[1];
+          endPos = closePos + 1;
+        }
+      }
+    }
+
+    if (endPos > i) {
+      pushText(i);
+      const t_s = parseTimeStr(timeStr);
+      const matched = matchCandidateWork(citeTitle, t_s, hits, cards, worksList);
+      out.push({
+        type: 'cite',
+        label: text.slice(i, endPos),
+        title: matched.title || citeTitle,
+        t_s,
+        workId: matched.workId,
+      });
+      i = endPos;
+      textStart = endPos;
+    } else {
+      i += 1;
+    }
+  }
+
+  pushText(text.length);
+  return out;
+}
+
+function selectPairedHistory(messages, maxMessages = 6) {
+  const list = Array.isArray(messages) ? messages : [];
+  const valid = [];
+  for (let i = 0; i < list.length - 1; i += 1) {
+    const u = list[i];
+    const a = list[i + 1];
+    if (
+      u && u.role === 'user' && !u.failed && u.answer
+      && a && a.role === 'assistant' && !a.streaming && !a.error && !a.aborted && a.answer
+    ) {
+      valid.push({ role: 'user', content: u.answer });
+      valid.push({ role: 'assistant', content: a.answer });
+      i += 1;
+    }
+  }
+  return valid.slice(-maxMessages);
+}
+
+export {
+  buildExternalUrl,
+  matchCandidateWork,
+  parseAnswerSegments,
+  parseTimeStr,
+  selectPairedHistory,
+};
+
+if (typeof document !== 'undefined') {
+  createApp({
+    setup() {
+      const hostPort = window.location.host || '127.0.0.1:8765';
+      const initialLoaded = ref(false);
+      const works = ref([]);
+      const queue = ref({ waiting: 0, current: null, done: 0, failed: 0, backfilling: 0 });
+
+      const textConfigured = ref(false);
+      const visionConfigured = ref(false);
+      const defaultExportDir = ref('data/export');
+      const envOverridden = ref([]);
+      const isModelConfigured = computed(() => textConfigured.value || visionConfigured.value);
+
+      const toastMsg = ref('');
+      let toastTimer = null;
+      const toast = (msg) => {
+        toastMsg.value = msg;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { toastMsg.value = ''; }, 4000);
+      };
+
+      const padId = (id) => (id == null ? '0000' : String(id).padStart(4, '0'));
+      const badgeInfo = (status, running) => {
+        const key = running ? 'processing' : status;
+        return BADGE_MAP[key] || { label: String(status || ''), dotCls: 'bg-stone-400', textCls: 'text-mutefg' };
+      };
+
+      const stats = computed(() => {
+        const list = works.value;
+        return {
+          works: list.length,
+          chunks: list.reduce((a, w) => a + (w.chunks || 0), 0),
+          notes: list.reduce((a, w) => a + (w.notes || 0), 0),
+          keyframes: list.reduce((a, w) => a + (w.keyframes || 0), 0),
+          done: list.filter((w) => w.status === 'done').length,
+          error: list.filter((w) => w.status === 'error').length,
+        };
+      });
+
+      // ---- 知识库筛选 / 排序 / 勾选 ----
+      const workSearch = ref('');
+      const workTagFilter = ref('');
+      const workStatusFilter = ref('all');
+      const workSort = ref('newest');
+      const selectedWorkIds = ref([]);
+
+      const allTags = computed(() => {
+        const counts = new Map();
+        for (const w of works.value) {
+          for (const t of (w.tags || [])) {
+            counts.set(t, (counts.get(t) || 0) + 1);
+          }
+        }
+        return Array.from(counts.entries())
+          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+          .map(([tag, count]) => ({ tag, count }));
+      });
+
+      const filteredWorks = computed(() => {
+        const q = workSearch.value.trim().toLowerCase();
+        const tag = workTagFilter.value;
+        const st = workStatusFilter.value;
+        let list = works.value.filter((w) => {
+          if (tag && !(w.tags || []).includes(tag)) return false;
+          if (st === 'done' && w.status !== 'done') return false;
+          if (st === 'error' && w.status !== 'error') return false;
+          if (st === 'pending_link' && w.status !== 'pending_link') return false;
+          if (st === 'processing' && !['new', 'transcribed', 'keyed', 'visioned', 'chunked'].includes(w.status) && queue.value.current !== w.id) {
+            return false;
+          }
+          if (q) {
+            const hay = [
+              String(w.id),
+              padId(w.id),
+              w.title || '',
+              w.one_sentence || '',
+              ...(w.tags || []),
+            ].join('\n').toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+        if (workSort.value === 'duration') {
+          list = [...list].sort((a, b) => (b.duration_s || 0) - (a.duration_s || 0));
+        } else if (workSort.value === 'chunks') {
+          list = [...list].sort((a, b) => (b.chunks || 0) - (a.chunks || 0));
+        } else {
+          list = [...list].sort((a, b) => b.id - a.id);
+        }
+        return list;
+      });
+
+      const allVisibleSelected = computed(() => {
+        if (!filteredWorks.value.length) return false;
+        const sel = new Set(selectedWorkIds.value);
+        return filteredWorks.value.every((w) => sel.has(w.id));
+      });
+
+      const toggleSelectAllVisible = () => {
+        const visibleIds = filteredWorks.value.map((w) => w.id);
+        if (allVisibleSelected.value) {
+          const drop = new Set(visibleIds);
+          selectedWorkIds.value = selectedWorkIds.value.filter((id) => !drop.has(id));
+        } else {
+          const merged = new Set([...selectedWorkIds.value, ...visibleIds]);
+          selectedWorkIds.value = Array.from(merged);
+        }
+      };
+
+      const toggleWorkSelected = (id) => {
+        if (selectedWorkIds.value.includes(id)) {
+          selectedWorkIds.value = selectedWorkIds.value.filter((x) => x !== id);
+        } else {
+          selectedWorkIds.value = [...selectedWorkIds.value, id];
+        }
+      };
+
+      // ---- 收录 ----
+      const linksText = ref('');
+      const submittingLinks = ref(false);
+      const processingInbox = ref(false);
+
+      async function submitLinks() {
+        const text = linksText.value.trim();
+        if (!text) return toast('先粘贴链接');
+        submittingLinks.value = true;
+        try {
+          const r = await (await fetch('/api/submit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text }),
+          })).json();
+          if (r.ok) {
+            toast(`已收录：自动处理 ${r.queued} 件，抖音待解析 ${r.douyin} 件`);
+            linksText.value = '';
+          } else {
+            toast(r.message || '提交失败');
+          }
+        } catch (e) {
+          toast('请求失败：' + e);
+        } finally {
+          submittingLinks.value = false;
+          refreshWorks();
+        }
+      }
+
+      async function processInbox() {
+        processingInbox.value = true;
+        try {
+          const r = await (await fetch('/api/process-inbox', { method: 'POST' })).json();
+          toast(r.message || `已排队 ${r.queued} 件`);
+          refreshWorks();
+        } catch (e) {
+          toast('请求失败：' + e);
+        } finally {
+          processingInbox.value = false;
+        }
+      }
+
+      // ---- 对话式流式问答 ----
+      const questionInput = ref('');
+      const scopeMode = ref('all');
+      const scopeTags = ref([]);
+      const chatMessages = ref([]);
+      const isStreaming = ref(false);
+      const chatScrollRef = ref(null);
+      let streamController = null;
+      let msgSeq = 1;
+
+      const historyOpen = ref(false);
+      const queryHistory = ref([]);
+      const historyLoading = ref(false);
+
+      const activeScopePlaceholder = computed(() => {
+        if (scopeMode.value === 'tags' && scopeTags.value.length) {
+          return `在标签 [${scopeTags.value.join(', ')}] 内提问，支持连续追问…`;
+        }
+        if (scopeMode.value === 'selected' && selectedWorkIds.value.length) {
+          return `在已勾选的 ${selectedWorkIds.value.length} 个视频内提问，支持连续追问…`;
+        }
+        return '向知识库提问，支持连续追问…';
+      });
+
+      const toggleScopeTag = (tag) => {
+        if (scopeTags.value.includes(tag)) {
+          scopeTags.value = scopeTags.value.filter((t) => t !== tag);
+        } else {
+          scopeTags.value = [...scopeTags.value, tag];
+        }
+      };
+
+      const evidenceLabel = (ev) => ({ asr: '语音', ocr: '画面文字', visual: '画面' }[ev] || ev);
+      const evidenceClass = (ev) => {
+        if (ev === 'asr') return 'bg-accentsoft text-accent';
+        if (ev === 'ocr') return 'bg-amber-50 text-amber-800 border border-amber-200/70';
+        if (ev === 'visual') return 'bg-emerald-50 text-emerald-700 border border-emerald-200/70';
+        return 'bg-canvas text-mutefg border border-line';
+      };
+
+      const scrollChatBottom = () => {
+        nextTick(() => {
+          if (chatScrollRef.value) {
+            chatScrollRef.value.scrollTop = chatScrollRef.value.scrollHeight;
+          }
+        });
+      };
+
+      function newConversation() {
+        if (streamController) {
+          streamController.abort();
+          streamController = null;
+        }
+        isStreaming.value = false;
+        chatMessages.value = [];
+      }
+
+      async function loadQueryHistory() {
+        historyLoading.value = true;
+        try {
+          const r = await (await fetch('/api/queries?limit=30')).json();
+          if (r.ok) {
+            queryHistory.value = r.queries || [];
+          }
+        } catch {
+          toast('载入历史记录失败');
+        } finally {
+          historyLoading.value = false;
+        }
+      }
+
+      function toggleHistoryPanel() {
+        historyOpen.value = !historyOpen.value;
+        if (historyOpen.value) {
+          loadQueryHistory();
+        }
+      }
+
+      function loadHistoryItem(item) {
+        newConversation();
+        chatMessages.value = [
+          { id: msgSeq++, role: 'user', answer: item.question, failed: false },
+          {
+            id: msgSeq++,
+            role: 'assistant',
+            answer: item.answer || '',
+            cards: [],
+            hits: [],
+            weakHit: false,
+            mode: 'history',
+            streaming: false,
+            error: '',
+            aborted: false,
+            queryId: item.id,
+          },
+        ];
+        historyOpen.value = false;
+        scrollChatBottom();
+      }
+
+      async function deleteHistoryItem(id) {
+        try {
+          const resp = await fetch(`/api/queries/${id}`, { method: 'DELETE' });
+          if (resp.ok) {
+            queryHistory.value = queryHistory.value.filter((q) => q.id !== id);
+            toast('已删除提问记录');
+          }
+        } catch {
+          toast('删除失败');
+        }
+      }
+
+      function parseMsgAnswerSegments(answerText, hits, cards) {
+        return parseAnswerSegments(answerText, hits, cards, works.value);
+      }
+
+      function jumpToCitation(seg, msg) {
+        if (seg.workId) {
+          openWorkDrawer(seg.workId, seg.t_s);
+        } else if (msg.hits && msg.hits.length) {
+          openWorkDrawer(msg.hits[0].work_id, seg.t_s);
+        } else {
+          toast('未找到对应的库内视频');
+        }
+      }
+
+      async function sendQuestion() {
+        const q = questionInput.value.trim();
+        if (!q || isStreaming.value) return;
+
+        if (scopeMode.value === 'selected' && !selectedWorkIds.value.length) {
+          return toast('请先在知识库勾选至少一个视频');
+        }
+        if (scopeMode.value === 'tags' && !scopeTags.value.length) {
+          return toast('请先选择至少一个标签');
+        }
+
+        const historyPayload = selectPairedHistory(chatMessages.value);
+        const payload = {
+          question: q,
+          work_ids: scopeMode.value === 'selected' ? [...selectedWorkIds.value] : null,
+          tags: scopeMode.value === 'tags' ? [...scopeTags.value] : null,
+          history: historyPayload.length ? historyPayload : null,
+        };
+
+        chatMessages.value.push({ id: msgSeq++, role: 'user', answer: q, failed: false });
+        const userMsg = chatMessages.value[chatMessages.value.length - 1];
+        chatMessages.value.push({
+          id: msgSeq++,
+          role: 'assistant',
+          answer: '',
+          cards: [],
+          hits: [],
+          weakHit: false,
+          mode: '',
+          streaming: true,
+          error: '',
+          aborted: false,
+          queryId: null,
+        });
+        const targetMsg = chatMessages.value[chatMessages.value.length - 1];
+        questionInput.value = '';
+        isStreaming.value = true;
+        scrollChatBottom();
+
+        const localController = new AbortController();
+        streamController = localController;
+
+        const processSseFrame = (frame) => {
+          if (localController.signal.aborted || !frame.trim()) return;
+          let eventName = 'message';
+          const dataLines = [];
+          for (const rawLine of frame.split(/\r?\n/)) {
+            if (rawLine.startsWith('event:')) {
+              eventName = rawLine.slice(6).trim();
+            } else if (rawLine.startsWith('data:')) {
+              dataLines.push(rawLine.slice(5).trimStart());
+            }
+          }
+          if (!dataLines.length) return;
+          let data;
+          try {
+            data = JSON.parse(dataLines.join('\n'));
+          } catch {
+            return;
+          }
+          if (eventName === 'context') {
+            targetMsg.cards = data.cards || [];
+            targetMsg.hits = data.hits || [];
+            targetMsg.weakHit = Boolean(data.weak_hit);
+            targetMsg.mode = data.mode || '';
+            scrollChatBottom();
+          } else if (eventName === 'delta') {
+            targetMsg.answer += data.text || '';
+            scrollChatBottom();
+          } else if (eventName === 'done') {
+            targetMsg.queryId = data.query_id ?? null;
+            if (typeof data.answer === 'string' && data.answer) {
+              targetMsg.answer = data.answer;
+            }
+            targetMsg.weakHit = Boolean(data.weak_hit);
+            targetMsg.mode = data.mode || targetMsg.mode;
+            targetMsg.streaming = false;
+            if (!targetMsg.answer) {
+              userMsg.failed = true;
+            }
+            scrollChatBottom();
+          } else if (eventName === 'error') {
+            targetMsg.error = data.message || '流式问答出错';
+            targetMsg.streaming = false;
+            userMsg.failed = true;
+          }
+        };
+
+        try {
+          const resp = await fetch('/api/ask/stream', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: localController.signal,
+          });
+          if (!resp.ok || !resp.body) {
+            throw new Error(`HTTP ${resp.status}`);
+          }
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let buffer = '';
+          while (true) {
+            const { value, done } = await reader.read();
+            if (value) {
+              buffer += decoder.decode(value, { stream: !done });
+              const frames = buffer.split(/\r?\n\r?\n/);
+              buffer = frames.pop() || '';
+              for (const frame of frames) {
+                processSseFrame(frame);
+              }
+            }
+            if (done) {
+              if (buffer.trim()) {
+                processSseFrame(buffer);
+              }
+              break;
+            }
+          }
+          if (!targetMsg.answer && !targetMsg.error) {
+            userMsg.failed = true;
+          }
+        } catch (e) {
+          userMsg.failed = true;
+          if (e && e.name === 'AbortError') {
+            targetMsg.aborted = true;
+          } else {
+            targetMsg.error = '问讯失败：' + String(e);
+          }
+        } finally {
+          targetMsg.streaming = false;
+          if (streamController === localController) {
+            isStreaming.value = false;
+            streamController = null;
+          }
+          if (historyOpen.value) {
+            loadQueryHistory();
+          }
+        }
+      }
+
+      // ---- 知识库管理操作 ----
+      async function retryWork(id) {
+        await fetch(`/api/retry/${id}`, { method: 'POST' });
+        toast('已重新排队');
+        refreshWorks();
+      }
+
+      async function deleteWork(id) {
+        if (!confirm('确定删除该条目？sources/ 内由本工具下载的源文件会一并清除。')) return;
+        await fetch(`/api/delete/${id}`, { method: 'POST' });
+        selectedWorkIds.value = selectedWorkIds.value.filter((x) => x !== id);
+        if (drawerOpen.value && drawerWorkId.value === id) {
+          closeDrawer();
+        }
+        toast('已删除');
+        refreshWorks();
+      }
+
+      async function exportObsidian() {
+        const def = localStorage.getItem('vkExportDir') || defaultExportDir.value;
+        const out = prompt('导出到哪个文件夹？（Obsidian 库内目录）', def);
+        if (!out) return;
+        localStorage.setItem('vkExportDir', out);
+        toast('导出中…');
+        try {
+          const resp = await fetch('/api/export', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ out }),
+          });
+          const r = await resp.json();
+          toast(r.ok ? `已导出 ${r.count} 个笔记到 ${out}` : (r.message || '导出失败'));
+        } catch (e) {
+          toast('导出失败：' + e);
+        }
+      }
+
+      // ---- 视频详情抽屉 ----
+      const drawerOpen = ref(false);
+      const drawerLoading = ref(false);
+      const drawerError = ref('');
+      const drawerWorkId = ref(null);
+      const drawerDetail = ref(null);
+      const drawerTab = ref('notes');
+      let drawerReqSeq = 0;
+
+      const videoRef = ref(null);
+      const currentTime = ref(0);
+      const pendingSeek = ref(null);
+      const videoLoadFailed = ref(false);
+      const forceFallbackView = ref(false);
+
+      const editingTitle = ref(false);
+      const titleDraft = ref('');
+      const savingTitle = ref(false);
+      const newTagInput = ref('');
+      const savingTags = ref(false);
+
+      const showNewNoteForm = ref(false);
+      const newNoteForm = reactive({ t_s: 0, point: '', detail: '' });
+      const savingNewNote = ref(false);
+
+      const editingNoteId = ref(null);
+      const editNoteForm = reactive({ t_s: 0, point: '', detail: '' });
+      const savingEditNote = ref(false);
+
+      const transcriptFilter = ref('');
+
+      const nearestKeyframe = computed(() => {
+        const kfs = drawerDetail.value?.keyframes || [];
+        if (!kfs.length) return null;
+        const withUrl = kfs.filter((k) => Boolean(k.url));
+        const pool = withUrl.length ? withUrl : kfs;
+        let best = pool[0];
+        let bestDiff = Math.abs((best.t_s || 0) - currentTime.value);
+        for (const k of pool) {
+          const diff = Math.abs((k.t_s || 0) - currentTime.value);
+          if (diff < bestDiff) {
+            best = k;
+            bestDiff = diff;
+          }
+        }
+        return best;
+      });
+
+      const drawerExternalJumpUrl = computed(() => {
+        const refUrl = drawerDetail.value?.work?.source_ref;
+        return buildExternalUrl(refUrl, currentTime.value);
+      });
+
+      const filteredSegments = computed(() => {
+        const segs = drawerDetail.value?.segments || [];
+        const kw = transcriptFilter.value.trim().toLowerCase();
+        if (!kw) return segs;
+        return segs.filter((s) => String(s.text || '').toLowerCase().includes(kw));
+      });
+
+      const activeSegmentIdx = computed(() => {
+        const segs = drawerDetail.value?.segments || [];
+        const t = currentTime.value;
+        for (const s of segs) {
+          if (t >= s.start_s && t <= s.end_s) return s.idx;
+        }
+        return -1;
+      });
+
+      const activeNoteId = computed(() => {
+        const notes = drawerDetail.value?.notes || [];
+        if (!notes.length) return null;
+        let best = null;
+        let bestDiff = 16;
+        for (const n of notes) {
+          const diff = Math.abs((n.t_s || 0) - currentTime.value);
+          if (diff < bestDiff) {
+            best = n.id;
+            bestDiff = diff;
+          }
+        }
+        return best;
+      });
+
+      function highlightTokens(text, query) {
+        const raw = String(text || '');
+        const kw = String(query || '').trim();
+        if (!kw) return [{ text: raw, match: false }];
+        const lowerRaw = raw.toLowerCase();
+        const lowerKw = kw.toLowerCase();
+        const tokens = [];
+        let pos = 0;
+        while (pos < raw.length) {
+          const hitIdx = lowerRaw.indexOf(lowerKw, pos);
+          if (hitIdx === -1) {
+            tokens.push({ text: raw.slice(pos), match: false });
+            break;
+          }
+          if (hitIdx > pos) {
+            tokens.push({ text: raw.slice(pos, hitIdx), match: false });
+          }
+          tokens.push({ text: raw.slice(hitIdx, hitIdx + kw.length), match: true });
+          pos = hitIdx + kw.length;
+        }
+        return tokens;
+      }
+
+      function applySeekToVideo(t) {
+        const sec = Math.max(0, Number(t) || 0);
+        currentTime.value = sec;
+        const vid = videoRef.value;
+        if (!vid || !drawerDetail.value?.work?.has_local_media || videoLoadFailed.value || forceFallbackView.value) {
+          return;
+        }
+        if (vid.readyState >= 1) {
+          vid.currentTime = sec;
+          vid.play().catch(() => {});
+        } else {
+          pendingSeek.value = sec;
+        }
+      }
+
+      function seekTo(t) {
+        applySeekToVideo(t);
+      }
+
+      function retryLocalPlayback() {
+        pendingSeek.value = Math.max(0, Number(currentTime.value) || 0);
+        videoLoadFailed.value = false;
+        forceFallbackView.value = false;
+        nextTick(() => {
+          if (pendingSeek.value != null && videoRef.value && videoRef.value.readyState >= 1) {
+            applySeekToVideo(pendingSeek.value);
+          }
+        });
+      }
+
+      function onVideoLoadedMetadata() {
+        if (pendingSeek.value != null && videoRef.value) {
+          const sec = pendingSeek.value;
+          pendingSeek.value = null;
+          videoRef.value.currentTime = sec;
+          currentTime.value = sec;
+          videoRef.value.play().catch(() => {});
+        }
+      }
+
+      function onVideoTimeUpdate() {
+        if (videoRef.value) {
+          currentTime.value = videoRef.value.currentTime || 0;
+        }
+      }
+
+      function onVideoError() {
+        videoLoadFailed.value = true;
+      }
+
+      async function openWorkDrawer(workId, seekSeconds = null) {
+        const targetSeek = seekSeconds !== null ? Math.max(0, Number(seekSeconds) || 0) : null;
+        if (drawerOpen.value && drawerWorkId.value === workId && !drawerLoading.value && drawerDetail.value) {
+          if (targetSeek !== null) {
+            seekTo(targetSeek);
+          }
+          return;
+        }
+
+        const reqId = ++drawerReqSeq;
+        drawerOpen.value = true;
+        drawerWorkId.value = workId;
+        drawerLoading.value = true;
+        drawerError.value = '';
+        drawerDetail.value = null;
+        drawerTab.value = 'notes';
+        editingTitle.value = false;
+        newTagInput.value = '';
+        showNewNoteForm.value = false;
+        editingNoteId.value = null;
+        transcriptFilter.value = '';
+        videoLoadFailed.value = false;
+        forceFallbackView.value = false;
+        pendingSeek.value = targetSeek;
+        currentTime.value = targetSeek ?? 0;
+
+        try {
+          const resp = await fetch(`/api/works/${workId}`);
+          const data = await resp.json();
+          if (reqId !== drawerReqSeq || !drawerOpen.value) {
+            return;
+          }
+          if (!resp.ok) {
+            drawerError.value = data.message || '加载视频详情失败';
+            drawerLoading.value = false;
+            return;
+          }
+          drawerDetail.value = data;
+          drawerLoading.value = false;
+          await nextTick();
+          if (reqId === drawerReqSeq && targetSeek !== null) {
+            applySeekToVideo(targetSeek);
+          }
+        } catch (e) {
+          if (reqId === drawerReqSeq) {
+            drawerError.value = '加载视频详情失败：' + String(e);
+            drawerLoading.value = false;
+          }
+        } finally {
+          if (reqId === drawerReqSeq) {
+            drawerLoading.value = false;
+          }
+        }
+      }
+
+      function closeDrawer() {
+        drawerReqSeq += 1;
+        if (videoRef.value) {
+          try { videoRef.value.pause(); } catch {}
+        }
+        drawerOpen.value = false;
+      }
+
+      function syncWorkSummaryInList(updatedWork) {
+        const idx = works.value.findIndex((w) => w.id === updatedWork.id);
+        if (idx >= 0) {
+          works.value[idx] = {
+            ...works.value[idx],
+            title: updatedWork.title,
+            tags: updatedWork.summary?.tags || [],
+            one_sentence: updatedWork.summary?.one_sentence || '',
+            notes: updatedWork.notes,
+          };
+        }
+      }
+
+      function startEditTitle() {
+        if (!drawerDetail.value) return;
+        titleDraft.value = drawerDetail.value.work.title || '';
+        editingTitle.value = true;
+      }
+
+      async function saveTitle() {
+        const next = titleDraft.value.trim();
+        if (!next) return toast('标题不能为空');
+        if (next.length > 300) return toast('标题长度不能超过 300 字符');
+        savingTitle.value = true;
+        try {
+          const resp = await fetch(`/api/works/${drawerWorkId.value}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: next }),
+          });
+          const r = await resp.json();
+          if (!resp.ok) return toast(r.message || '保存标题失败');
+          drawerDetail.value.work = r.work;
+          syncWorkSummaryInList(r.work);
+          editingTitle.value = false;
+          toast('标题已更新');
+        } catch (e) {
+          toast('保存标题失败：' + e);
+        } finally {
+          savingTitle.value = false;
+        }
+      }
+
+      async function updateTags(nextTags) {
+        savingTags.value = true;
+        try {
+          const resp = await fetch(`/api/works/${drawerWorkId.value}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tags: nextTags }),
+          });
+          const r = await resp.json();
+          if (!resp.ok) return toast(r.message || '更新标签失败');
+          drawerDetail.value.work = r.work;
+          syncWorkSummaryInList(r.work);
+        } catch (e) {
+          toast('更新标签失败：' + e);
+        } finally {
+          savingTags.value = false;
+        }
+      }
+
+      function addTag() {
+        const tag = newTagInput.value.trim();
+        if (!tag || !drawerDetail.value) return;
+        const cur = drawerDetail.value.work.summary.tags || [];
+        if (cur.includes(tag)) {
+          newTagInput.value = '';
+          return;
+        }
+        if (cur.length >= 20) return toast('每个视频最多 20 个标签');
+        newTagInput.value = '';
+        updateTags([...cur, tag]);
+      }
+
+      function removeTag(tag) {
+        if (!drawerDetail.value) return;
+        const cur = drawerDetail.value.work.summary.tags || [];
+        updateTags(cur.filter((t) => t !== tag));
+      }
+
+      function toggleNewNoteForm() {
+        showNewNoteForm.value = !showNewNoteForm.value;
+        if (showNewNoteForm.value) {
+          newNoteForm.t_s = Math.floor(currentTime.value || 0);
+          newNoteForm.point = '';
+          newNoteForm.detail = '';
+        }
+      }
+
+      async function createNote() {
+        const point = newNoteForm.point.trim();
+        if (!point) return toast('卡片要点不能为空');
+        savingNewNote.value = true;
+        try {
+          const resp = await fetch(`/api/works/${drawerWorkId.value}/notes`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              t_s: Number(newNoteForm.t_s) || 0,
+              point,
+              detail: newNoteForm.detail.trim(),
+            }),
+          });
+          const r = await resp.json();
+          if (!resp.ok) return toast(r.message || '新增卡片失败');
+          drawerDetail.value.notes.push(r.note);
+          drawerDetail.value.work.notes = drawerDetail.value.notes.length;
+          syncWorkSummaryInList(drawerDetail.value.work);
+          showNewNoteForm.value = false;
+          toast('已新增知识卡片');
+        } catch (e) {
+          toast('新增卡片失败：' + e);
+        } finally {
+          savingNewNote.value = false;
+        }
+      }
+
+      function startEditNote(note) {
+        editingNoteId.value = note.id;
+        editNoteForm.t_s = note.t_s || 0;
+        editNoteForm.point = note.point || '';
+        editNoteForm.detail = note.detail || '';
+      }
+
+      async function saveEditNote() {
+        const point = editNoteForm.point.trim();
+        if (!point) return toast('卡片要点不能为空');
+        savingEditNote.value = true;
+        try {
+          const resp = await fetch(`/api/notes/${editingNoteId.value}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              t_s: Number(editNoteForm.t_s) || 0,
+              point,
+              detail: editNoteForm.detail.trim(),
+            }),
+          });
+          const r = await resp.json();
+          if (!resp.ok) return toast(r.message || '保存卡片失败');
+          const idx = drawerDetail.value.notes.findIndex((x) => x.id === editingNoteId.value);
+          if (idx >= 0) drawerDetail.value.notes[idx] = r.note;
+          editingNoteId.value = null;
+          toast('已保存知识卡片');
+        } catch (e) {
+          toast('保存卡片失败：' + e);
+        } finally {
+          savingEditNote.value = false;
+        }
+      }
+
+      async function deleteNote(noteId) {
+        if (!confirm('确定删除这张知识卡片？')) return;
+        try {
+          const resp = await fetch(`/api/notes/${noteId}`, { method: 'DELETE' });
+          if (!resp.ok) {
+            const r = await resp.json();
+            return toast(r.message || '删除卡片失败');
+          }
+          drawerDetail.value.notes = drawerDetail.value.notes.filter((n) => n.id !== noteId);
+          drawerDetail.value.work.notes = drawerDetail.value.notes.length;
+          syncWorkSummaryInList(drawerDetail.value.work);
+          toast('已删除卡片');
+        } catch (e) {
+          toast('删除卡片失败：' + e);
+        }
+      }
+
+      // ---- 系统设置 ----
+      const settingsOpen = ref(false);
+      const settingsForm = reactive(Object.fromEntries(SETTING_KEYS.map((k) => [k, ''])));
+      const whisperModelOptions = computed(() => {
+        const cur = String(settingsForm.whisper_model || '').trim();
+        return cur && !BASE_WHISPER_MODELS.includes(cur)
+          ? [...BASE_WHISPER_MODELS, cur]
+          : BASE_WHISPER_MODELS;
+      });
+      const testResults = reactive({
+        text: { msg: '', ok: null },
+        vision: { msg: '', ok: null },
+        embed: { msg: '', ok: null },
+      });
+
+      async function loadSettingsState() {
+        try {
+          const r = await (await fetch('/api/settings')).json();
+          if (r.settings && r.settings.export_dir) {
+            defaultExportDir.value = r.settings.export_dir;
+          }
+          textConfigured.value = Boolean(r.text_configured);
+          visionConfigured.value = Boolean(r.vision_configured);
+          envOverridden.value = r.env_overridden || [];
+          return r;
+        } catch {
+          return null;
+        }
+      }
+
+      async function openSettings() {
+        ['text', 'vision', 'embed'].forEach((k) => {
+          testResults[k].msg = '';
+          testResults[k].ok = null;
+        });
+        const r = await loadSettingsState();
+        if (r && r.settings) {
+          for (const k of SETTING_KEYS) {
+            settingsForm[k] = r.settings[k] || '';
+          }
+        }
+        settingsOpen.value = true;
+      }
+
+      function closeSettings() {
+        settingsOpen.value = false;
+      }
+
+      function collectSettingsPatch() {
+        const patch = {};
+        for (const k of SETTING_KEYS) {
+          patch[k] = String(settingsForm[k] ?? '').trim();
+        }
+        return patch;
+      }
+
+      async function saveSettingsForm() {
+        try {
+          const resp = await fetch('/api/settings', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(collectSettingsPatch()),
+          });
+          const r = await resp.json();
+          if (r.ok) {
+            if (r.settings && r.settings.export_dir) {
+              defaultExportDir.value = r.settings.export_dir;
+              localStorage.setItem('vkExportDir', r.settings.export_dir);
+            } else {
+              localStorage.removeItem('vkExportDir');
+            }
+            const envKeys = r.env_overridden || [];
+            envOverridden.value = envKeys;
+            toast(envKeys.length ? `设置已保存（环境变量正覆盖: ${envKeys.join(', ')}）` : '设置已保存');
+            closeSettings();
+            loadSettingsState();
+          } else {
+            toast(r.message || '保存失败');
+          }
+        } catch (e) {
+          toast('保存失败：' + e);
+        }
+      }
+
+      async function testConn(kind) {
+        testResults[kind].ok = null;
+        testResults[kind].msg = '探测中…';
+        try {
+          const r = await (await fetch('/api/settings/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind, overrides: collectSettingsPatch() }),
+          })).json();
+          testResults[kind].ok = Boolean(r.ok);
+          testResults[kind].msg = r.message || (r.ok ? '连接成功' : '连接失败');
+        } catch (e) {
+          testResults[kind].ok = false;
+          testResults[kind].msg = '请求失败：' + e;
+        }
+      }
+
+      // ---- 轮询数据与日志 ----
+      const logLines = ref([]);
+      const logName = ref('');
+      const logLabel = computed(() => (logName.value ? `实时服务日志 · ${logName.value}` : '实时服务日志'));
+      const logRef = ref(null);
+
+      const logLineClass = (line) => {
+        if (line.includes('ERROR') || line.includes('Traceback')) return 'log-err';
+        if (line.includes('WARNING')) return 'log-warn';
+        if (line.includes('完成') || line.includes('✅')) return 'log-ok';
+        return '';
+      };
+
+      async function refreshWorks() {
+        try {
+          const r = await (await fetch('/api/works')).json();
+          works.value = r.works || [];
+          queue.value = r.queue || queue.value;
+          initialLoaded.value = true;
+          const validIds = new Set(works.value.map((w) => w.id));
+          if (selectedWorkIds.value.some((id) => !validIds.has(id))) {
+            selectedWorkIds.value = selectedWorkIds.value.filter((id) => validIds.has(id));
+          }
+          if (drawerOpen.value && drawerDetail.value && drawerWorkId.value != null) {
+            const updated = works.value.find((w) => w.id === drawerWorkId.value);
+            if (updated) {
+              const prevStatus = drawerDetail.value.work.status;
+              drawerDetail.value.work.status = updated.status;
+              drawerDetail.value.work.error = updated.error;
+              if (prevStatus !== 'done' && updated.status === 'done') {
+                const res = await fetch(`/api/works/${drawerWorkId.value}`);
+                if (res.ok && drawerWorkId.value === updated.id) {
+                  drawerDetail.value = await res.json();
+                }
+              }
+            }
+          }
+        } catch {}
+      }
+
+      async function pollLog() {
+        try {
+          const el = logRef.value;
+          const atBottom = el ? (el.scrollTop + el.clientHeight >= el.scrollHeight - 24) : true;
+          const r = await (await fetch('/api/logs?n=60')).json();
+          logLines.value = r.lines || [];
+          if (r.log_name) logName.value = r.log_name;
+          if (atBottom && el) {
+            await nextTick();
+            el.scrollTop = el.scrollHeight;
+          }
+        } catch {}
+      }
+
+      function onGlobalKeydown(e) {
+        if (e.key === 'Escape') {
+          if (settingsOpen.value) {
+            closeSettings();
+          } else if (drawerOpen.value && !editingTitle.value) {
+            closeDrawer();
+          }
+        }
+      }
+
+      let worksTimer = null;
+      let logsTimer = null;
+
+      onMounted(() => {
+        document.addEventListener('keydown', onGlobalKeydown);
+        loadSettingsState();
+        refreshWorks();
+        pollLog();
+        worksTimer = setInterval(refreshWorks, 3000);
+        logsTimer = setInterval(pollLog, 2500);
+      });
+
+      onUnmounted(() => {
+        document.removeEventListener('keydown', onGlobalKeydown);
+        clearInterval(worksTimer);
+        clearInterval(logsTimer);
+        clearTimeout(toastTimer);
+        if (streamController) {
+          streamController.abort();
+        }
+      });
+
+      return {
+        hostPort,
+        initialLoaded,
+        works,
+        queue,
+        stats,
+        isModelConfigured,
+        envOverridden,
+        toastMsg,
+        padId,
+        fmtT,
+        badgeInfo,
+        workSearch,
+        workTagFilter,
+        workStatusFilter,
+        workSort,
+        selectedWorkIds,
+        allTags,
+        filteredWorks,
+        allVisibleSelected,
+        toggleSelectAllVisible,
+        toggleWorkSelected,
+        linksText,
+        submittingLinks,
+        processingInbox,
+        submitLinks,
+        processInbox,
+        questionInput,
+        scopeMode,
+        scopeTags,
+        chatMessages,
+        isStreaming,
+        chatScrollRef,
+        historyOpen,
+        queryHistory,
+        historyLoading,
+        activeScopePlaceholder,
+        toggleScopeTag,
+        evidenceLabel,
+        evidenceClass,
+        newConversation,
+        toggleHistoryPanel,
+        loadQueryHistory,
+        loadHistoryItem,
+        deleteHistoryItem,
+        parseAnswerSegments: parseMsgAnswerSegments,
+        jumpToCitation,
+        sendQuestion,
+        retryWork,
+        deleteWork,
+        exportObsidian,
+        drawerOpen,
+        drawerLoading,
+        drawerError,
+        drawerWorkId,
+        drawerDetail,
+        drawerTab,
+        videoRef,
+        currentTime,
+        videoLoadFailed,
+        forceFallbackView,
+        editingTitle,
+        titleDraft,
+        savingTitle,
+        newTagInput,
+        savingTags,
+        showNewNoteForm,
+        newNoteForm,
+        savingNewNote,
+        editingNoteId,
+        editNoteForm,
+        savingEditNote,
+        transcriptFilter,
+        nearestKeyframe,
+        drawerExternalJumpUrl,
+        filteredSegments,
+        activeSegmentIdx,
+        activeNoteId,
+        highlightTokens,
+        seekTo,
+        retryLocalPlayback,
+        onVideoLoadedMetadata,
+        onVideoTimeUpdate,
+        onVideoError,
+        openWorkDrawer,
+        closeDrawer,
+        startEditTitle,
+        saveTitle,
+        addTag,
+        removeTag,
+        toggleNewNoteForm,
+        createNote,
+        startEditNote,
+        saveEditNote,
+        deleteNote,
+        settingsOpen,
+        settingsForm,
+        whisperModelOptions,
+        testResults,
+        openSettings,
+        closeSettings,
+        saveSettingsForm,
+        testConn,
+        logLines,
+        logLabel,
+        logRef,
+        logLineClass,
+      };
+    },
+  }).mount('#app');
+}

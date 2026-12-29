@@ -3,8 +3,22 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 from . import config
+
+_WORK_TOUCH_FIELDS = frozenset({
+    "source_type",
+    "source_ref",
+    "file_path",
+    "title",
+    "author",
+    "duration_s",
+    "status",
+    "error",
+    "summary",
+    "size_bytes",
+})
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS works (
@@ -73,7 +87,7 @@ CREATE TABLE IF NOT EXISTS notes (
 def connect(db_path: Path | None = None) -> sqlite3.Connection:
     target = db_path or config.get_path("DB_PATH")
     target.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(target)
+    conn = sqlite3.connect(target, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -86,12 +100,14 @@ def connect(db_path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
-def touch(conn: sqlite3.Connection, work_id: int, **fields) -> None:
-    fields = dict(fields)
-    fields["updated_at"] = "datetime('now')"
-    sets = ", ".join(
-        f"{k} = {v}" if v == "datetime('now')" else f"{k} = ?" for k, v in fields.items()
-    )
-    params = [v for v in fields.values() if v != "datetime('now')"]
-    conn.execute(f"UPDATE works SET {sets} WHERE id = ?", (*params, work_id))
+def touch(conn: sqlite3.Connection, work_id: int, **fields: Any) -> None:
+    clean_fields = {k: v for k, v in fields.items() if k != "updated_at"}
+    bad_cols = [k for k in clean_fields if k not in _WORK_TOUCH_FIELDS]
+    if bad_cols:
+        raise ValueError(f"非法 works 更新字段: {bad_cols}")
+    assignments = [f"{col} = ?" for col in clean_fields]
+    assignments.append("updated_at = datetime('now')")
+    params: list[Any] = list(clean_fields.values())
+    params.append(work_id)
+    conn.execute(f"UPDATE works SET {', '.join(assignments)} WHERE id = ?", params)
     conn.commit()

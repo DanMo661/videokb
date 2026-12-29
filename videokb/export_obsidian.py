@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from .db import connect
@@ -37,21 +38,21 @@ def _slugify(text: str, limit: int = 40) -> str:
 def export_all(out_dir: str | Path, work_id: int | None = None) -> list[Path]:
     out = Path(out_dir).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
-    conn = connect()
-    if work_id:
-        works = conn.execute("SELECT * FROM works WHERE id=?", (work_id,)).fetchall()
-    else:
-        works = conn.execute("SELECT * FROM works WHERE status='done' ORDER BY id").fetchall()
-    written = []
-    for w in works:
-        slug = f"{w['id']:04d}_{_slugify(w['title'])}"
-        note_dir = out / slug
-        # 同 id 旧目录名变了就清掉（标题后期修正不再留双份目录）
-        for old in out.glob(f"{w['id']:04d}_*"):
-            if old != note_dir and old.is_dir():
-                shutil.rmtree(old, ignore_errors=True)
-        written.append(_export_work(conn, w, out))
-    return written
+    with closing(connect()) as conn:
+        if work_id:
+            works = conn.execute("SELECT * FROM works WHERE id=?", (work_id,)).fetchall()
+        else:
+            works = conn.execute("SELECT * FROM works WHERE status='done' ORDER BY id").fetchall()
+        written = []
+        for w in works:
+            slug = f"{w['id']:04d}_{_slugify(w['title'])}"
+            note_dir = out / slug
+            # 同 id 旧目录名变了就清掉（标题后期修正不再留双份目录）
+            for old in out.glob(f"{w['id']:04d}_*"):
+                if old != note_dir and old.is_dir():
+                    shutil.rmtree(old, ignore_errors=True)
+            written.append(_export_work(conn, w, out))
+        return written
 
 
 def _export_work(conn: sqlite3.Connection, w: sqlite3.Row, out: Path) -> Path:
