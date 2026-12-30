@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  lint-and-core:
+    name: Lint, Core Tests & Wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install core + dev dependencies (without [mcp]/[ocr]/[whisper])
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -e ".[dev]"
+
+      - name: Run Ruff lint
+        run: .venv/bin/ruff check videokb tests eval
+
+      - name: Run core pytest suite
+        run: .venv/bin/pytest -v
+
+      - name: Build wheel & verify package entrypoint
+        run: |
+          uv build --wheel
+          ls -lh dist/videokb-*.whl
+          uv venv --python 3.12 "$RUNNER_TEMP/.venv-wheel"
+          uv pip install --python "$RUNNER_TEMP/.venv-wheel/bin/python" dist/videokb-*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/.venv-wheel/bin/videokb" --version
+          "$RUNNER_TEMP/.venv-wheel/bin/videokb" --help
+          "$RUNNER_TEMP/.venv-wheel/bin/videokb" serve --help
+          "$RUNNER_TEMP/.venv-wheel/bin/videokb" export --help
+
+  full-mcp:
+    name: Full MCP & Frontend Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install [dev,mcp] dependencies
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -e ".[dev,mcp]"
+
+      - name: Run full pytest suite (including MCP stdio & Node Vue.compile)
+        run: .venv/bin/pytest -v
+
+      - name: Verify frontend & static demo templates with Node Vue.compile()
+        run: |
+          node --check videokb/static/app.js
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { pathToFileURL } from "node:url";
+            const { compile } = await import(pathToFileURL("./videokb/static/vue.esm-browser.prod.js").href);
+            const decodeEntities = (raw) => raw
+              .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+              .replace(/&quot;/g, "\"").replace(/&#10;/g, "\n");
+            for (const p of ["videokb/static/index.html", "docs/index.html"]) {
+              const raw = fs.readFileSync(p, "utf8");
+              const start = raw.indexOf("<div id=\"app\"");
+              const end = raw.indexOf("<script type=\"module\"", start);
+              if (start < 0 || end <= start) throw new Error(`Missing #app template in ${p}`);
+              const fn = compile(raw.slice(start, end), { decodeEntities });
+              if (typeof fn !== "function") throw new Error(`Compile failed for ${p}`);
+              console.log("Vue.compile OK:", p);
+            }
+          '

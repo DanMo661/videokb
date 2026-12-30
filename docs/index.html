@@ -1,0 +1,1698 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VideoKB Demo · 本地视频知识库交互体验</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563EB'/%3E%3Cpath d='M12 9.2v13.6c0 .8.9 1.3 1.6.9l10.6-6.8c.6-.4.6-1.4 0-1.8L13.6 8.3c-.7-.4-1.6.1-1.6.9z' fill='%23fff'/%3E%3C/svg%3E">
+<script src="./assets/tailwind.js"></script>
+<script>
+tailwind.config = {
+  theme: { extend: {
+    colors: {
+      canvas: "#F6F6F4", card: "#FFFFFF",
+      fg: "#1C1917", mutefg: "#78716C", line: "#E7E5E4",
+      accent: "#2563EB", accentsoft: "#EFF4FF",
+      rail: "#171B2D", railfg: "#8B92A8", railline: "#262C45",
+      danger: "#DC2626"
+    },
+    fontFamily: {
+      sans: ["-apple-system", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "system-ui", "sans-serif"],
+      mono: ["JetBrains Mono", "Cascadia Mono", "Consolas", "ui-monospace", "monospace"]
+    },
+    boxShadow: { card: "0 1px 2px rgb(28 25 23 / .04), 0 4px 16px -8px rgb(28 25 23 / .06)" }
+  } }
+}
+</script>
+<style>
+[v-cloak] { display: none; }
+html { background: #F6F6F4; }
+body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+:where(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid #2563EB;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+::selection { background: #2563EB; color: #FFFFFF; }
+.vk-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.vk-scroll::-webkit-scrollbar-thumb { background: #D6D3D1; border-radius: 4px; }
+.drawer-fade-enter-active, .drawer-fade-leave-active { transition: opacity 0.2s ease; }
+.drawer-fade-enter-from, .drawer-fade-leave-to { opacity: 0; }
+.drawer-slide-enter-active, .drawer-slide-leave-active { transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1); }
+.drawer-slide-enter-from, .drawer-slide-leave-to { transform: translateX(100%); }
+</style>
+</head>
+<body class="bg-canvas text-fg font-sans text-sm min-h-screen">
+
+<div id="app" v-cloak>
+  <!-- 左侧边栏（≥lg） -->
+  <aside class="hidden lg:flex fixed inset-y-0 left-0 w-56 bg-rail flex-col px-4 py-6 z-40">
+    <div class="flex items-center gap-2.5 px-2">
+      <div class="w-8 h-8 rounded-[10px] bg-accent grid place-items-center shadow-lg shadow-accent/25 shrink-0">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="white"><path d="M8 5.14v13.72c0 .96 1.05 1.55 1.87 1.05l10.7-6.86a1.25 1.25 0 0 0 0-2.1L9.87 4.09C9.05 3.59 8 4.18 8 5.14Z"/></svg>
+      </div>
+      <div class="min-w-0">
+        <div class="text-white font-semibold tracking-tight leading-none">VideoKB</div>
+        <div class="text-[11px] text-railfg mt-1">在线只读体验版</div>
+      </div>
+    </div>
+
+    <nav class="mt-9 space-y-1" aria-label="导航">
+      <a href="#sec-ask" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+        智能问答</a>
+      <a href="#sec-works" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        示例知识库</a>
+      <button type="button" @click="openMcpModal()" class="w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] active:translate-y-px transition-colors cursor-pointer text-left">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 9h8"/><path d="M8 13h6"/><path d="M8 17h4"/></svg>
+        MCP 对话演示</button>
+      <button type="button" @click="openObsidianModal()" class="w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] active:translate-y-px transition-colors cursor-pointer text-left">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 7v10l8 5 8-5V7Z"/><path d="M12 22V12"/><path d="m20 7-8 5-8-5"/></svg>
+        Obsidian 双链预览</button>
+      <a href="https://github.com/DanMo661/videokb" target="_blank" rel="noopener noreferrer" class="flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-railfg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
+        GitHub 安装本地版</a>
+    </nav>
+
+    <div class="mt-auto">
+      <div class="rounded-xl bg-white/[0.04] border border-railline p-3.5">
+        <div class="text-[11px] text-railfg/80">运行模式</div>
+        <div class="mt-2 text-[13px] text-railfg leading-snug">
+          <span class="text-emerald-400">●</span>
+          <span class="text-white/90 ml-1">纯前端静态体验</span>
+        </div>
+        <div class="mt-1 text-[11px] text-railfg/80">内置 6 条教学示例数据</div>
+      </div>
+      <div class="mt-3 px-1 text-[11px] text-railfg/70 font-mono">VideoKB v1.0.0</div>
+    </div>
+  </aside>
+
+  <!-- 移动端顶栏 -->
+  <div class="lg:hidden sticky top-0 z-40 flex items-center gap-2 px-4 h-12 border-b border-line bg-card/95 backdrop-blur">
+    <div class="w-6 h-6 rounded-md bg-accent grid place-items-center shrink-0">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="white"><path d="M8 5.14v13.72c0 .96 1.05 1.55 1.87 1.05l10.7-6.86a1.25 1.25 0 0 0 0-2.1L9.87 4.09C9.05 3.59 8 4.18 8 5.14Z"/></svg>
+    </div>
+    <span class="font-semibold tracking-tight">VideoKB</span>
+    <span class="text-[11px] text-mutefg">Demo</span>
+    <div class="ml-auto flex items-center gap-1.5">
+      <button type="button" @click="openMcpModal()" class="rounded-lg border border-line px-2 h-7 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">MCP</button>
+      <button type="button" @click="openObsidianModal()" class="rounded-lg border border-line px-2 h-7 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">Obsidian</button>
+    </div>
+  </div>
+
+  <main class="lg:ml-56">
+    <!-- 顶部静态体验横幅 -->
+    <div class="border-b border-blue-200/80 bg-accentsoft/90 px-6 lg:px-9 py-2.5">
+      <div class="max-w-[1160px] flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 text-fg">
+          <span class="inline-flex items-center rounded-full bg-accent text-white px-2 py-0.5 text-[11px] font-medium">在线只读体验版</span>
+          <span>免安装直接体验证据溯源问答、详情秒级定位、MCP 与 Obsidian 双链导出。</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" @click="openMcpModal()" class="rounded-lg border border-blue-200 bg-card text-accent px-2.5 h-7 font-medium hover:bg-blue-50 active:translate-y-px cursor-pointer">MCP 对话演示</button>
+          <button type="button" @click="openObsidianModal()" class="rounded-lg border border-blue-200 bg-card text-accent px-2.5 h-7 font-medium hover:bg-blue-50 active:translate-y-px cursor-pointer">Obsidian 预览</button>
+          <a href="https://github.com/DanMo661/videokb" target="_blank" rel="noopener noreferrer" class="rounded-lg bg-accent text-white px-3 h-7 inline-flex items-center font-medium hover:bg-blue-700 transition-colors">去 GitHub 安装本地版</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="max-w-[1160px] px-6 lg:px-9 py-7">
+      <!-- 页头 + 统计带 -->
+      <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
+        <div>
+          <h1 class="text-[22px] font-semibold tracking-tight leading-tight">VideoKB 工作台体验</h1>
+          <p class="text-[13px] text-mutefg mt-1">把视频变成可检索、可溯源、可回看的本地知识库（Zero PyTorch · SQLite FTS5 + ONNX · MCP Ready）</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-xs text-mutefg">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            本地模拟检索引擎就绪
+          </span>
+        </div>
+      </div>
+
+      <section class="rounded-2xl bg-card border border-line shadow-card grid grid-cols-2 md:grid-cols-5 divide-y md:divide-y-0 divide-line md:divide-x mb-7" aria-label="示例统计">
+        <div class="px-6 py-4">
+          <div class="text-xs text-mutefg">示例视频</div>
+          <div class="mt-1.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums">{{ works.length }}</div>
+        </div>
+        <div class="px-6 py-4">
+          <div class="text-xs text-mutefg">证据知识块</div>
+          <div class="mt-1.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums text-accent">{{ totalChunks }}</div>
+        </div>
+        <div class="px-6 py-4">
+          <div class="text-xs text-mutefg">知识卡片</div>
+          <div class="mt-1.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums text-accent">{{ totalNotes }}</div>
+        </div>
+        <div class="px-6 py-4">
+          <div class="text-xs text-mutefg">OCR 关键帧</div>
+          <div class="mt-1.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums">{{ totalKeyframes }}</div>
+        </div>
+        <div class="px-6 py-4">
+          <div class="text-xs text-mutefg">两层检索模式</div>
+          <div class="mt-1.5 text-sm leading-snug font-semibold text-emerald-600">卡片优先 + 片段溯源</div>
+        </div>
+      </section>
+
+      <!-- 主交互区：智能问答 + 两大利器速览 -->
+      <div class="grid lg:grid-cols-5 gap-5 mb-7 items-start">
+        <section id="sec-ask" class="lg:col-span-3 rounded-2xl bg-card border border-line shadow-card p-6 scroll-mt-6">
+          <div class="flex flex-wrap items-center gap-2 mb-3">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-mutefg"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+            <h2 class="font-semibold tracking-tight">证据溯源问答（本地流式模拟）</h2>
+            <div class="ml-auto flex items-center gap-1.5">
+              <button type="button" @click="newConversation()" class="rounded-lg border border-line px-2.5 h-7 text-xs font-medium text-mutefg hover:text-fg hover:bg-canvas active:translate-y-px transition-colors cursor-pointer">
+                清空对话
+              </button>
+            </div>
+          </div>
+
+          <!-- 预置问题快捷入口 -->
+          <div class="mb-3">
+            <div class="text-[11px] text-mutefg mb-1.5">点击预置问题立即体验，或直接输入关键词自由检索：</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button v-for="pq in presetQuestions" :key="pq.label" type="button"
+                :disabled="isStreaming"
+                @click="askPreset(pq.query)"
+                class="rounded-full border border-line bg-canvas/70 px-3 py-1 text-xs text-fg hover:border-accent/60 hover:bg-accentsoft hover:text-accent active:translate-y-px transition-colors cursor-pointer disabled:opacity-50">
+                {{ pq.label }}
+              </button>
+            </div>
+          </div>
+
+          <!-- 范围筛选栏 -->
+          <div class="rounded-xl border border-line bg-canvas/50 px-3 py-2 mb-3 space-y-2">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+              <span class="text-mutefg mr-1">检索范围:</span>
+              <button type="button" @click="scopeMode = 'all'"
+                class="rounded-md px-2.5 py-1 transition-colors active:translate-y-px cursor-pointer"
+                :class="scopeMode === 'all' ? 'bg-fg text-white font-medium' : 'bg-card border border-line text-mutefg hover:text-fg'">
+                全部示例 ({{ works.length }})
+              </button>
+              <button type="button" @click="scopeMode = 'tags'"
+                class="rounded-md px-2.5 py-1 transition-colors active:translate-y-px cursor-pointer"
+                :class="scopeMode === 'tags' ? 'bg-fg text-white font-medium' : 'bg-card border border-line text-mutefg hover:text-fg'">
+                按标签过滤<span v-if="scopeTags.length" class="ml-1 font-mono">({{ scopeTags.length }})</span>
+              </button>
+              <button type="button" @click="scopeMode = 'selected'"
+                class="rounded-md px-2.5 py-1 transition-colors active:translate-y-px cursor-pointer"
+                :class="scopeMode === 'selected' ? 'bg-fg text-white font-medium' : 'bg-card border border-line text-mutefg hover:text-fg'">
+                仅已勾选的 <span class="font-mono">{{ selectedWorkIds.length }}</span> 个视频
+              </button>
+            </div>
+
+            <div v-if="scopeMode === 'tags'" class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-line/70">
+              <button v-for="t in allTags" :key="t.tag" type="button" @click="toggleScopeTag(t.tag)"
+                class="rounded-full px-2.5 py-0.5 text-xs border transition-colors active:translate-y-px cursor-pointer"
+                :class="scopeTags.includes(t.tag) ? 'bg-accent text-white border-accent' : 'bg-card text-mutefg border-line hover:border-accent/50 hover:text-fg'">
+                #{{ t.tag }}
+              </button>
+            </div>
+            <div v-else-if="scopeMode === 'selected' && selectedWorkIds.length === 0" class="text-xs text-amber-700 pt-1 border-t border-line/70">
+              请在下方「示例知识库」表格勾选需要限定的视频。
+            </div>
+          </div>
+
+          <!-- 对话流 -->
+          <div v-if="chatMessages.length" ref="chatScrollRef" class="mb-3 max-h-[420px] overflow-y-auto vk-scroll space-y-3 pr-1">
+            <template v-for="msg in chatMessages" :key="msg.id">
+              <div v-if="msg.role === 'user'" class="flex justify-end">
+                <div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-fg text-white px-3.5 py-2 text-sm leading-relaxed">
+                  {{ msg.answer }}
+                </div>
+              </div>
+
+              <div v-else class="rounded-2xl rounded-tl-sm border border-line bg-canvas/50 p-3.5 space-y-2.5">
+                <!-- 命中知识卡片 -->
+                <div v-if="msg.cards && msg.cards.length" class="space-y-1.5">
+                  <div class="text-[11px] text-mutefg">命中知识卡片（点击立即打开详情抽屉并跳转时间轴）</div>
+                  <button v-for="(c, cIdx) in msg.cards" :key="cIdx" type="button"
+                    @click="openWorkDrawer(c.work_id, c.t_s)"
+                    class="w-full text-left rounded-xl border border-line bg-card px-3 py-2 hover:border-accent/60 hover:bg-accentsoft/30 active:translate-y-px transition-colors cursor-pointer">
+                    <div class="flex items-center gap-2">
+                      <span class="text-[11px] text-accent font-medium shrink-0">卡片</span>
+                      <span class="text-xs font-medium truncate flex-1">{{ c.point }}</span>
+                      <span class="font-mono text-[11px] text-accent bg-accentsoft rounded px-1.5 py-0.5 shrink-0">{{ fmtT(c.t_s) }}</span>
+                    </div>
+                    <div v-if="c.detail" class="text-xs text-mutefg mt-1 leading-relaxed">{{ c.detail }}</div>
+                    <div class="text-[11px] text-mutefg/80 mt-1 truncate">{{ c.title }}</div>
+                  </button>
+                </div>
+
+                <!-- 回答正文 + 可点击引用胶囊 -->
+                <div v-if="msg.answer" class="rounded-xl border border-line bg-card px-3.5 py-3 text-sm leading-relaxed whitespace-pre-line">
+                  <template v-for="(seg, sIdx) in parseAnswerSegments(msg.answer, msg.hits, msg.cards, works)" :key="sIdx">
+                    <button v-if="seg.type === 'cite'" type="button"
+                      @click="jumpToCitation(seg, msg)"
+                      class="inline-flex items-center mx-0.5 px-1.5 py-px rounded bg-accentsoft text-accent font-mono text-[11.5px] hover:bg-blue-100 active:translate-y-px transition-colors cursor-pointer align-baseline"
+                      :title="seg.workId ? '跳转到 ' + seg.title + ' ' + fmtT(seg.t_s) : '点击查看详情'">
+                      {{ seg.label }}
+                    </button>
+                    <span v-else>{{ seg.text }}</span>
+                  </template>
+                  <span v-if="msg.streaming" class="inline-block w-1.5 h-3.5 ml-0.5 bg-accent align-middle animate-pulse"></span>
+                </div>
+
+                <!-- 引用原文片段 + 证据微标签 -->
+                <div v-if="msg.hits && msg.hits.length" class="pt-1">
+                  <div class="text-[11px] text-mutefg mb-1.5">证据引用片段（含语音 / 画面文字 OCR / 画面理解徽章）</div>
+                  <div class="space-y-1.5">
+                    <button v-for="(h, hIdx) in msg.hits" :key="hIdx" type="button"
+                      @click="openWorkDrawer(h.work_id, h.start_s)"
+                      class="w-full text-left flex gap-2 items-start rounded-lg bg-card border border-line/80 px-2.5 py-2 hover:border-accent/60 active:translate-y-px transition-colors cursor-pointer">
+                      <span class="font-mono text-[11px] text-accent bg-accentsoft rounded px-1.5 py-0.5 whitespace-nowrap shrink-0 mt-0.5">{{ fmtT(h.start_s) }}</span>
+                      <div class="min-w-0 flex-1 text-xs leading-relaxed">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="text-fg font-medium truncate max-w-[260px]">{{ h.title }}</span>
+                          <span v-for="ev in (h.evidence_types || [])" :key="ev"
+                            class="rounded px-1.5 py-px text-[10px] font-medium"
+                            :class="evidenceClass(ev)">
+                            {{ evidenceLabel(ev) }}
+                          </span>
+                        </div>
+                        <div class="text-mutefg mt-0.5 line-clamp-2">{{ h.text }}</div>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <div class="flex gap-2">
+            <input type="text" v-model="questionInput"
+              placeholder="输入关键词试试（如：ARR PSC / sqrt(dk) / FTS5 / rebase / SSE / 保护区）…"
+              class="flex-1 min-w-0 rounded-lg border border-line bg-canvas/60 px-3 h-9 text-sm transition-colors focus:border-accent"
+              @keydown.enter="!$event.isComposing && sendQuestion()">
+            <button type="button" :disabled="isStreaming || !questionInput.trim()" @click="sendQuestion()"
+              class="rounded-lg bg-fg text-white px-4 h-9 text-sm font-medium hover:bg-fg/85 active:translate-y-px transition-colors cursor-pointer disabled:opacity-45">
+              {{ isStreaming ? '检索中…' : '提问' }}
+            </button>
+          </div>
+          <p class="mt-2 text-xs text-mutefg">点击回答中的蓝色 <span class="font-mono text-accent">[标题 mm:ss]</span> 胶囊、卡片或证据片段，即可滑出详情抽屉并定位播放。</p>
+        </section>
+
+        <!-- 右侧两大利器体验卡片 -->
+        <aside class="lg:col-span-2 space-y-4">
+          <div class="rounded-2xl bg-card border border-line shadow-card p-5 space-y-3">
+            <div class="flex items-center gap-2">
+              <span class="w-7 h-7 rounded-lg bg-accentsoft text-accent grid place-items-center shrink-0">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 9h8"/><path d="M8 13h6"/><path d="M8 17h4"/></svg>
+              </span>
+              <div>
+                <h3 class="font-semibold tracking-tight">原生 MCP Server</h3>
+                <div class="text-[11px] text-mutefg">5 Tools + 1 Resource · Claude / Cursor 即插即用</div>
+              </div>
+            </div>
+            <p class="text-xs text-mutefg leading-relaxed">
+              无需复制粘贴视频字幕。AI 编程助手通过 <code class="rounded bg-canvas border border-line px-1 font-mono text-[11px]">stdio</code> 协议毫秒级调用 <code class="rounded bg-canvas border border-line px-1 font-mono text-[11px]">search_video_knowledge</code>，直接引用带精确时间戳的视频依据回答。
+            </p>
+            <button type="button" @click="openMcpModal()"
+              class="w-full rounded-lg bg-accentsoft text-accent border border-blue-200 h-9 text-xs font-medium hover:bg-blue-100 active:translate-y-px transition-colors cursor-pointer">
+              查看 MCP 交互对话与 JSON 配置
+            </button>
+          </div>
+
+          <div class="rounded-2xl bg-card border border-line shadow-card p-5 space-y-3">
+            <div class="flex items-center gap-2">
+              <span class="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 grid place-items-center shrink-0">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 7v10l8 5 8-5V7Z"/><path d="M12 22V12"/><path d="m20 7-8 5-8-5"/></svg>
+              </span>
+              <div>
+                <h3 class="font-semibold tracking-tight">Obsidian 双向工作流</h3>
+                <div class="text-[11px] text-mutefg">手写批注保护区 · 三档回链 · 自动图谱 MOC</div>
+              </div>
+            </div>
+            <p class="text-xs text-mutefg leading-relaxed">
+              重复导出只刷新 <code class="rounded bg-canvas border border-line px-1 font-mono text-[11px]">&lt;!-- videokb:auto-start --&gt;</code> 保护区内正文，完整保留你的手写批注与自定义属性，并自动计算余弦相似生成 <code class="rounded bg-canvas border border-line px-1 font-mono text-[11px]">[[相关视频]]</code>。
+            </p>
+            <button type="button" @click="openObsidianModal()"
+              class="w-full rounded-lg border border-line bg-canvas/70 text-fg h-9 text-xs font-medium hover:bg-accentsoft hover:text-accent hover:border-blue-200 active:translate-y-px transition-colors cursor-pointer">
+              预览 Obsidian 导出笔记与 MOC 图谱
+            </button>
+          </div>
+        </aside>
+      </div>
+
+      <!-- 示例知识库表格 -->
+      <section id="sec-works" class="rounded-2xl bg-card border border-line shadow-card mb-7 scroll-mt-6">
+        <div class="px-6 pt-5 pb-4 space-y-3 border-b border-line/70">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-mutefg"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+            <h2 class="font-semibold tracking-tight">示例知识库</h2>
+            <span class="text-xs text-mutefg">共 {{ filteredWorks.length }} / {{ works.length }} 条 · 点击标题或「查看」打开详情抽屉</span>
+            <button type="button" @click="openObsidianModal()"
+              class="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-line px-3 h-8 text-xs font-medium hover:bg-canvas active:translate-y-px transition-colors cursor-pointer">
+              预览 Obsidian 导出
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <input type="text" v-model="workSearch" placeholder="搜索标题、核心概括或标签（如 STM32 / FTS5 / Git）…"
+              class="flex-1 min-w-[200px] rounded-lg border border-line bg-canvas/60 px-3 h-8 text-xs focus:border-accent">
+            <button v-if="selectedWorkIds.length" type="button" @click="selectedWorkIds = []"
+              class="rounded-lg border border-line px-2.5 h-8 text-xs text-mutefg hover:text-fg hover:bg-canvas active:translate-y-px cursor-pointer">
+              清空勾选 ({{ selectedWorkIds.length }})
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs text-mutefg mr-1">标签:</span>
+            <button type="button" @click="workTagFilter = ''"
+              class="rounded-full px-2.5 py-0.5 text-xs border transition-colors active:translate-y-px cursor-pointer"
+              :class="!workTagFilter ? 'bg-fg text-white border-fg' : 'bg-card text-mutefg border-line hover:text-fg'">
+              全部
+            </button>
+            <button v-for="t in allTags" :key="t.tag" type="button"
+              @click="workTagFilter = (workTagFilter === t.tag ? '' : t.tag)"
+              class="rounded-full px-2.5 py-0.5 text-xs border transition-colors active:translate-y-px cursor-pointer"
+              :class="workTagFilter === t.tag ? 'bg-accent text-white border-accent' : 'bg-card text-mutefg border-line hover:border-accent/50 hover:text-fg'">
+              #{{ t.tag }} <span class="opacity-70 font-mono">{{ t.count }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto px-3 pb-3">
+          <table class="w-full text-sm">
+            <thead><tr class="text-left text-xs text-mutefg border-b border-line">
+              <th class="py-2.5 px-2 w-8">
+                <input type="checkbox" aria-label="全选当前列表" :checked="allVisibleSelected" @change="toggleSelectAllVisible()" class="accent-[#2563EB] cursor-pointer">
+              </th>
+              <th class="py-2.5 px-2 font-medium">编号</th>
+              <th class="py-2.5 px-3 font-medium">状态</th>
+              <th class="py-2.5 px-3 font-medium">标题与标签</th>
+              <th class="py-2.5 px-3 font-medium">时长</th>
+              <th class="py-2.5 px-3 font-medium">块 / 卡 / 帧</th>
+              <th class="py-2.5 px-3 font-medium text-right">操作</th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="w in filteredWorks" :key="w.id" class="border-b border-line/70 last:border-0 hover:bg-canvas/70 transition-colors">
+                <td class="py-2.5 px-2">
+                  <input type="checkbox" :aria-label="'勾选 ' + w.title" :checked="selectedWorkIds.includes(w.id)" @change="toggleWorkSelected(w.id)" class="accent-[#2563EB] cursor-pointer">
+                </td>
+                <td class="py-2.5 px-2 font-mono text-xs text-mutefg tabular-nums">{{ padId(w.id) }}</td>
+                <td class="py-2.5 px-3">
+                  <span class="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-mutefg">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    已入库
+                  </span>
+                </td>
+                <td class="py-2.5 px-3 max-w-[440px]">
+                  <button type="button" @click="openWorkDrawer(w.id)"
+                    class="text-left font-medium text-fg hover:text-accent active:translate-y-px transition-colors truncate block max-w-full cursor-pointer">
+                    {{ w.title }}
+                  </button>
+                  <div class="text-xs text-mutefg truncate mt-0.5">{{ w.one_sentence }}</div>
+                  <div class="flex flex-wrap gap-1 mt-1">
+                    <span v-for="tag in w.tags" :key="tag" class="rounded bg-canvas border border-line px-1.5 py-px text-[11px] text-mutefg">
+                      #{{ tag }}
+                    </span>
+                  </div>
+                </td>
+                <td class="py-2.5 px-3 font-mono text-xs text-mutefg tabular-nums whitespace-nowrap">{{ fmtT(w.duration_s) }}</td>
+                <td class="py-2.5 px-3 font-mono text-xs text-mutefg tabular-nums whitespace-nowrap">{{ w.segments.length }} / {{ w.notes.length }} / {{ w.keyframes.length }}</td>
+                <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                  <button type="button" @click="openWorkDrawer(w.id)"
+                    class="rounded-md border border-line px-2.5 h-7 text-xs text-fg hover:bg-accentsoft hover:text-accent hover:border-accent/40 active:translate-y-px transition-colors cursor-pointer">
+                    查看详情
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="!filteredWorks.length" class="text-center py-12 text-xs text-mutefg">
+            当前筛选条件下没有匹配的视频，试试清空搜索框或切换标签。
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 视频详情 Slide-over 抽屉 -->
+  <transition name="drawer-fade">
+    <div v-if="drawerOpen && drawerWork" @click.self="closeDrawer()"
+      class="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex justify-end" role="dialog" aria-modal="true" aria-label="视频详情抽屉">
+      <transition name="drawer-slide" appear>
+        <div v-if="drawerOpen && drawerWork" class="w-full max-w-5xl bg-card h-full shadow-2xl border-l border-line flex flex-col">
+          <div class="px-6 py-4 border-b border-line flex flex-wrap items-start gap-3 bg-card shrink-0">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                <span class="font-mono text-xs text-accent bg-accentsoft rounded px-2 py-0.5">#{{ padId(drawerWork.id) }}</span>
+                <span class="inline-flex items-center gap-1.5 text-xs text-mutefg">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  已入库（示例数据）
+                </span>
+                <span class="font-mono text-xs text-mutefg">{{ fmtT(drawerWork.duration_s) }}</span>
+              </div>
+              <h2 class="text-base font-semibold tracking-tight truncate">{{ drawerWork.title }}</h2>
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                <span v-for="tag in drawerWork.tags" :key="tag" class="rounded-full bg-canvas border border-line px-2.5 py-0.5 text-xs text-fg">#{{ tag }}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" @click="openObsidianModal(drawerWork.id)"
+                class="rounded-lg border border-line px-2.5 h-8 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">
+                预览导出笔记
+              </button>
+              <button type="button" @click="closeDrawer()"
+                class="rounded-lg border border-line px-3 h-8 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">关闭</button>
+            </div>
+          </div>
+
+          <div class="flex-1 overflow-y-auto vk-scroll p-6">
+            <div class="grid lg:grid-cols-12 gap-6 items-start">
+              <!-- 左栏：模拟关键帧同步播放器 + 原平台时间戳外链 + 摘要 -->
+              <div class="lg:col-span-5 space-y-4">
+                <div class="rounded-2xl border border-line bg-canvas/40 p-3 space-y-2.5">
+                  <div class="rounded-xl border border-line bg-rail overflow-hidden">
+                    <div class="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#0F1322] border-b border-white/10 text-[11px] font-mono">
+                      <span class="text-white/90">模拟播放器 · {{ fmtT(currentTime) }} / {{ fmtT(drawerWork.duration_s) }}</span>
+                      <span v-if="nearestKeyframe" class="rounded bg-accent/90 text-white text-[10.5px] px-2 py-0.5 shrink-0">
+                        同步关键帧 @ {{ fmtT(nearestKeyframe.t_s) }}
+                      </span>
+                    </div>
+                    <img v-if="nearestKeyframe" :src="nearestKeyframe.url" :alt="'关键帧 ' + fmtT(nearestKeyframe.t_s)" class="w-full aspect-video object-cover block">
+                  </div>
+
+                  <!-- 模拟时间轴控制条 -->
+                  <div class="flex items-center gap-2.5 px-0.5">
+                    <button type="button" @click="toggleDemoPlay()"
+                      class="rounded-lg bg-accent text-white px-2.5 h-7 text-xs font-medium hover:bg-blue-700 active:translate-y-px transition-colors cursor-pointer shrink-0">
+                      {{ demoPlaying ? '暂停' : '模拟播放' }}
+                    </button>
+                    <input type="range" min="0" :max="drawerWork.duration_s" step="1" :value="Math.floor(currentTime)"
+                      @input="seekTo(Number($event.target.value))"
+                      aria-label="模拟视频播放进度"
+                      class="flex-1 accent-[#2563EB] cursor-pointer">
+                  </div>
+
+                  <div class="rounded-lg bg-card border border-line px-3 py-2 text-xs space-y-1 overflow-hidden">
+                    <div class="flex items-center justify-between text-mutefg">
+                      <span>平台时间戳外链示例：</span>
+                      <span class="font-mono text-accent">{{ fmtT(currentTime) }}</span>
+                    </div>
+                    <a :href="drawerExternalJumpUrl" target="_blank" rel="noopener noreferrer"
+                      class="block font-mono text-[11px] text-accent hover:underline break-all bg-canvas rounded px-2 py-1.5 border border-line/70">
+                      {{ drawerExternalJumpUrl }}
+                    </a>
+                  </div>
+                </div>
+
+                <div class="rounded-2xl border border-line bg-card p-4 space-y-2.5">
+                  <div class="text-xs font-semibold text-fg">核心概括</div>
+                  <p class="text-xs text-fg leading-relaxed bg-canvas/70 rounded-lg px-3 py-2 border border-line/70">{{ drawerWork.one_sentence }}</p>
+                  <div class="text-xs font-semibold text-fg pt-1">核心要点</div>
+                  <ul class="space-y-1 text-xs text-mutefg list-disc list-inside leading-relaxed">
+                    <li v-for="(kp, idx) in drawerWork.key_points" :key="idx">{{ kp }}</li>
+                  </ul>
+                </div>
+              </div>
+
+              <!-- 右栏：3 Tab -->
+              <div class="lg:col-span-7 space-y-3">
+                <div class="flex items-center gap-1 border-b border-line pb-2">
+                  <button type="button" @click="drawerTab = 'notes'"
+                    class="rounded-lg px-3 h-8 text-xs font-medium transition-colors active:translate-y-px cursor-pointer"
+                    :class="drawerTab === 'notes' ? 'bg-accent text-white' : 'text-mutefg hover:text-fg hover:bg-canvas'">
+                    知识卡片 ({{ drawerWork.notes.length }})
+                  </button>
+                  <button type="button" @click="drawerTab = 'segments'"
+                    class="rounded-lg px-3 h-8 text-xs font-medium transition-colors active:translate-y-px cursor-pointer"
+                    :class="drawerTab === 'segments' ? 'bg-accent text-white' : 'text-mutefg hover:text-fg hover:bg-canvas'">
+                    转写时间轴 ({{ drawerWork.segments.length }})
+                  </button>
+                  <button type="button" @click="drawerTab = 'keyframes'"
+                    class="rounded-lg px-3 h-8 text-xs font-medium transition-colors active:translate-y-px cursor-pointer"
+                    :class="drawerTab === 'keyframes' ? 'bg-accent text-white' : 'text-mutefg hover:text-fg hover:bg-canvas'">
+                    关键帧画廊 ({{ drawerWork.keyframes.length }})
+                  </button>
+                </div>
+
+                <!-- Tab 1: 知识卡片 -->
+                <div v-if="drawerTab === 'notes'" class="space-y-2">
+                  <div class="text-xs text-mutefg">点击任意卡片时间徽章即可跳转到对应播放秒数</div>
+                  <button v-for="n in drawerWork.notes" :key="n.id" type="button"
+                    @click="seekTo(n.t_s)"
+                    class="w-full text-left rounded-xl border p-3 transition-colors active:translate-y-px cursor-pointer"
+                    :class="activeNoteId === n.id ? 'border-accent bg-accentsoft/35' : 'border-line bg-card hover:border-accent/50'">
+                    <div class="flex items-start gap-2">
+                      <span class="font-mono text-[11px] text-accent bg-accentsoft rounded px-1.5 py-0.5 shrink-0">{{ fmtT(n.t_s) }}</span>
+                      <div class="min-w-0 flex-1">
+                        <div class="text-xs font-semibold text-fg">{{ n.point }}</div>
+                        <div class="text-xs text-mutefg mt-1 leading-relaxed">{{ n.detail }}</div>
+                      </div>
+                    </div>
+                  </button>
+                </div>
+
+                <!-- Tab 2: 可搜索高亮转写时间轴 -->
+                <div v-else-if="drawerTab === 'segments'" class="space-y-2.5">
+                  <div class="flex items-center gap-2">
+                    <input v-model="transcriptFilter" type="text" placeholder="在转写中检索关键词并高亮…"
+                      class="flex-1 rounded-lg border border-line bg-canvas/60 px-3 h-8 text-xs focus:border-accent">
+                    <button v-if="transcriptFilter" type="button" @click="transcriptFilter = ''"
+                      class="rounded-lg border border-line px-2.5 h-8 text-xs text-mutefg hover:text-fg active:translate-y-px cursor-pointer">清空</button>
+                  </div>
+                  <div v-if="!filteredSegments.length" class="text-xs text-mutefg py-8 text-center rounded-xl border border-dashed border-line">
+                    没有匹配关键词的转写段落
+                  </div>
+                  <div v-else class="space-y-1 max-h-[500px] overflow-y-auto vk-scroll pr-1">
+                    <button v-for="seg in filteredSegments" :key="seg.idx" type="button"
+                      @click="seekTo(seg.start_s)"
+                      class="w-full text-left flex items-baseline gap-2.5 rounded-lg border px-3 py-2 text-xs transition-colors active:translate-y-px cursor-pointer"
+                      :class="activeSegmentIdx === seg.idx ? 'border-accent bg-accentsoft/50' : 'border-transparent hover:border-line hover:bg-canvas/70'">
+                      <span class="font-mono text-[11px] text-accent shrink-0">{{ fmtT(seg.start_s) }}</span>
+                      <span class="leading-relaxed text-fg">
+                        <template v-for="(tok, tIdx) in highlightTokens(seg.text, transcriptFilter)" :key="tIdx">
+                          <mark v-if="tok.match" class="bg-amber-200 text-fg rounded px-0.5">{{ tok.text }}</mark>
+                          <span v-else>{{ tok.text }}</span>
+                        </template>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Tab 3: 关键帧 OCR 卡片画廊 -->
+                <div v-else-if="drawerTab === 'keyframes'" class="grid sm:grid-cols-2 gap-3 items-start">
+                  <button v-for="kf in drawerWork.keyframes" :key="kf.id" type="button"
+                    @click="seekTo(kf.t_s)"
+                    class="text-left rounded-xl border border-line bg-card overflow-hidden hover:border-accent/60 active:translate-y-px transition-colors cursor-pointer">
+                    <div class="relative aspect-video bg-rail">
+                      <img :src="kf.url" :alt="'关键帧 ' + fmtT(kf.t_s)" class="w-full h-full object-cover">
+                      <span class="absolute left-2 bottom-2 rounded bg-black/70 text-white font-mono text-[11px] px-1.5 py-0.5">
+                        {{ fmtT(kf.t_s) }}
+                      </span>
+                    </div>
+                    <div class="p-2.5 text-xs space-y-1">
+                      <div class="text-fg leading-relaxed"><span class="text-mutefg">画面文字: </span>{{ kf.ocr_text }}</div>
+                      <div class="text-mutefg leading-relaxed"><span class="text-mutefg/80">画面: </span>{{ kf.visual_desc }}</div>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </transition>
+    </div>
+  </transition>
+
+  <!-- 弹窗 1：MCP 对话演示 -->
+  <div v-if="mcpModalOpen" @click.self="mcpModalOpen = false"
+    class="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+    role="dialog" aria-modal="true" aria-labelledby="mcpDemoTitle">
+    <div class="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl bg-card border border-line shadow-2xl overflow-hidden">
+      <div class="flex items-center gap-2 px-6 py-4 border-b border-line shrink-0">
+        <h2 id="mcpDemoTitle" class="text-base font-semibold tracking-tight">原生 MCP Server 对话演示</h2>
+        <span class="text-xs text-mutefg">Claude Code / Cursor / Claude Desktop 直接检索本地视频知识库</span>
+        <button type="button" @click="mcpModalOpen = false" class="ml-auto rounded-lg px-2.5 h-8 text-xs text-mutefg hover:bg-canvas active:translate-y-px cursor-pointer">关闭</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto vk-scroll px-6 py-4 space-y-4 text-xs">
+        <div class="flex flex-wrap gap-2">
+          <button v-for="(sc, idx) in mcpScenarios" :key="sc.name" type="button"
+            @click="mcpScenarioIdx = idx"
+            class="rounded-lg border px-3 h-8 font-medium transition-colors active:translate-y-px cursor-pointer"
+            :class="mcpScenarioIdx === idx ? 'bg-accent text-white border-accent' : 'bg-card border-line text-fg hover:bg-canvas'">
+            {{ sc.name }}
+          </button>
+        </div>
+
+        <div class="rounded-xl border border-line bg-canvas/50 p-4 space-y-3">
+          <div>
+            <div class="text-[11px] font-semibold text-mutefg mb-1">1. 用户在 Claude Code / Cursor 中提问</div>
+            <div class="rounded-lg bg-fg text-white px-3 py-2 text-xs">{{ currentMcpScenario.userPrompt }}</div>
+          </div>
+
+          <div>
+            <div class="text-[11px] font-semibold text-mutefg mb-1">2. AI 客户端自动调用 MCP Tool（stdio JSON-RPC 2.0）</div>
+            <pre class="rounded-lg bg-rail text-[#AEB6CF] p-3 font-mono text-[11px] overflow-x-auto leading-relaxed">{{ currentMcpScenario.toolCallJson }}</pre>
+          </div>
+
+          <div>
+            <div class="text-[11px] font-semibold text-mutefg mb-1">3. VideoKB 毫秒级返回结构化卡片与溯源片段</div>
+            <pre class="rounded-lg bg-rail text-emerald-300 p-3 font-mono text-[11px] overflow-x-auto leading-relaxed">{{ currentMcpScenario.toolResultJson }}</pre>
+          </div>
+
+          <div>
+            <div class="text-[11px] font-semibold text-mutefg mb-1">4. AI 结合视频证据给出带时间戳引用回答（点击蓝色胶囊可直接在右侧打开视频定位）</div>
+            <div class="rounded-lg bg-card border border-line px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-line">
+              <template v-for="(seg, sIdx) in parseAnswerSegments(currentMcpScenario.assistantAnswer, currentMcpScenario.hits, currentMcpScenario.cards, works)" :key="sIdx">
+                <button v-if="seg.type === 'cite'" type="button"
+                  @click="mcpModalOpen = false; openWorkDrawer(seg.workId || currentMcpScenario.workId, seg.t_s)"
+                  class="inline-flex items-center mx-0.5 px-1.5 py-px rounded bg-accentsoft text-accent font-mono text-[11px] hover:bg-blue-100 active:translate-y-px cursor-pointer">
+                  {{ seg.label }}
+                </button>
+                <span v-else>{{ seg.text }}</span>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-line p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-fg">即插即用 mcpServers 配置（claude_desktop_config.json / .cursor/mcp.json）</span>
+            <button type="button" @click="copyText(mcpConfigSnippet, '已复制 MCP 配置')"
+              class="rounded-lg border border-line px-2.5 h-7 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">复制配置</button>
+          </div>
+          <div class="text-[11px] text-mutefg">
+            Windows 用户请将 <code class="font-mono bg-canvas border border-line px-1 rounded">command</code> 改为 <code class="font-mono bg-canvas border border-line px-1 rounded">.venv/Scripts/python.exe</code>（例如 <code class="font-mono bg-canvas border border-line px-1 rounded">D:/videokb/.venv/Scripts/python.exe</code>）。
+          </div>
+          <pre class="rounded-lg bg-rail text-[#AEB6CF] p-3 font-mono text-[11px] overflow-x-auto leading-relaxed">{{ mcpConfigSnippet }}</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 2：Obsidian 双链导出预览 -->
+  <div v-if="obsidianModalOpen" @click.self="obsidianModalOpen = false"
+    class="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+    role="dialog" aria-modal="true" aria-labelledby="obsidianDemoTitle">
+    <div class="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl bg-card border border-line shadow-2xl overflow-hidden">
+      <div class="flex items-center gap-2 px-6 py-4 border-b border-line shrink-0">
+        <h2 id="obsidianDemoTitle" class="text-base font-semibold tracking-tight">Obsidian 双向导出与知识图谱预览</h2>
+        <span class="text-xs text-mutefg">增量哈希跳过 · 手写批注保护区 · 三档时间戳链接</span>
+        <button type="button" @click="obsidianModalOpen = false" class="ml-auto rounded-lg px-2.5 h-8 text-xs text-mutefg hover:bg-canvas active:translate-y-px cursor-pointer">关闭</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto vk-scroll px-6 py-4 space-y-4 text-xs">
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-1.5">
+            <span class="text-mutefg">预览视频:</span>
+            <select v-model.number="obsidianWorkId" class="rounded-lg border border-line bg-card px-2.5 h-8 text-xs cursor-pointer">
+              <option v-for="w in works" :key="w.id" :value="w.id">#{{ padId(w.id) }} {{ w.title }}</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-1">
+            <span class="text-mutefg mr-1">链接模式:</span>
+            <button v-for="m in linkModes" :key="m.id" type="button" @click="obsidianLinkMode = m.id"
+              class="rounded-lg border px-2.5 h-7 text-xs font-medium transition-colors active:translate-y-px cursor-pointer"
+              :class="obsidianLinkMode === m.id ? 'bg-accent text-white border-accent' : 'bg-card border-line text-fg hover:bg-canvas'">
+              {{ m.label }}
+            </button>
+          </div>
+          <div class="ml-auto flex items-center gap-1">
+            <button type="button" @click="obsidianViewTab = 'note'"
+              class="rounded-lg border px-2.5 h-7 text-xs font-medium active:translate-y-px cursor-pointer"
+              :class="obsidianViewTab === 'note' ? 'bg-fg text-white border-fg' : 'bg-card border-line text-mutefg hover:text-fg'">
+              单篇 Markdown 笔记
+            </button>
+            <button type="button" @click="obsidianViewTab = 'moc'"
+              class="rounded-lg border px-2.5 h-7 text-xs font-medium active:translate-y-px cursor-pointer"
+              :class="obsidianViewTab === 'moc' ? 'bg-fg text-white border-fg' : 'bg-card border-line text-mutefg hover:text-fg'">
+              _VideoKB_Index.md 与标签 MOC
+            </button>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-emerald-900 leading-relaxed">
+          <span class="font-semibold">安全机制：</span>
+          仅更新 Frontmatter 系统键与 <code class="font-mono bg-white/80 px-1 rounded">&lt;!-- videokb:auto-start --&gt;</code> 至 <code class="font-mono bg-white/80 px-1 rounded">&lt;!-- videokb:auto-end --&gt;</code> 区间；你的 <code class="font-mono bg-white/80 px-1 rounded">aliases</code>、<code class="font-mono bg-white/80 px-1 rounded">cssclasses</code> 与下方 <code class="font-mono bg-white/80 px-1 rounded">## 我的批注</code> 在视频改名迁移或重新导出时 100% 保留。
+        </div>
+
+        <div class="relative">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="font-mono text-[11px] text-mutefg">{{ obsidianViewTab === 'note' ? obsidianNotePath : 'Vault/_VideoKB_Index.md + Tags/*.md' }}</span>
+            <button type="button" @click="copyText(obsidianPreviewText, '已复制 Markdown 内容')"
+              class="rounded-lg border border-line px-2.5 h-7 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">复制 Markdown</button>
+          </div>
+          <pre class="rounded-xl bg-rail text-[#D7DDF0] p-4 font-mono text-[11.5px] leading-relaxed overflow-x-auto whitespace-pre-wrap">{{ obsidianPreviewText }}</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 提示 -->
+  <div v-if="toastMsg" role="status"
+    class="fixed right-6 bottom-6 z-50 rounded-lg bg-fg text-white text-sm px-4 py-2.5 shadow-xl">
+    {{ toastMsg }}
+  </div>
+</div>
+
+<script type="module">
+import {
+  computed,
+  createApp,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+} from './assets/vue.esm-browser.prod.js';
+
+function fmtT(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+}
+
+function parseTimeStr(str) {
+  const parts = String(str || '').split(':').map(Number);
+  if (parts.some((n) => Number.isNaN(n) || n < 0)) return 0;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 0;
+}
+
+function slugify(text, limit = 40) {
+  let s = String(text || '')
+    .replace(/[\\/:*?"<>|\[\]\x00-\x1f]+/g, '_')
+    .trim()
+    .replace(/^[._ ]+|[._ ]+$/g, '');
+  s = s.slice(0, limit).replace(/[._ ]+$/g, '');
+  if (!s) s = 'untitled';
+  const stem = s.split('.', 1)[0].toUpperCase();
+  if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(stem)) {
+    s = '_' + s;
+  }
+  return s;
+}
+
+function workSlug(id, title) {
+  return `${String(id).padStart(4, '0')}_${slugify(title, 40)}`;
+}
+
+function buildExternalUrl(sourceRef, tSeconds) {
+  const refUrl = String(sourceRef || '').trim();
+  if (!refUrl) return '';
+  try {
+    const u = new URL(refUrl);
+    const host = u.hostname.toLowerCase();
+    const sec = Math.max(0, Math.floor(Number(tSeconds) || 0));
+    if (host.includes('bilibili.com') || host.includes('b23.tv')) {
+      u.searchParams.set('t', String(sec));
+      return u.toString();
+    }
+    if (host.includes('youtube.com') || host.includes('youtu.be')) {
+      u.searchParams.set('t', `${sec}s`);
+      return u.toString();
+    }
+    return refUrl;
+  } catch {
+    return refUrl;
+  }
+}
+
+function makeSlideDataUrl(title, subTitle, lines, accentColor = '#2563EB') {
+  const esc = (s) => String(s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const lineEls = lines.map((ln, idx) =>
+    `<text x="36" y="${142 + idx * 32}" fill="#E2E8F0" font-family="Consolas,monospace" font-size="16">${esc(ln)}</text>`
+  ).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+    <rect width="640" height="360" fill="#171B2D"/>
+    <rect x="20" y="20" width="600" height="320" rx="14" fill="#1E253E" stroke="#334155" stroke-width="1.5"/>
+    <rect x="20" y="20" width="600" height="54" rx="14" fill="${accentColor}" opacity="0.18"/>
+    <text x="36" y="53" fill="#FFFFFF" font-family="Segoe UI,sans-serif" font-size="19" font-weight="600">${esc(title)}</text>
+    <text x="36" y="102" fill="#93C5FD" font-family="Segoe UI,sans-serif" font-size="14">${esc(subTitle)}</text>
+    ${lineEls}
+  </svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+function matchCandidateWork(citeTitle, tSeconds, hits, cards, worksList) {
+  const candidates = [];
+  for (const h of (hits || [])) candidates.push({ work_id: h.work_id, title: String(h.title || ''), t: Number(h.start_s || 0) });
+  for (const c of (cards || [])) candidates.push({ work_id: c.work_id, title: String(c.title || ''), t: Number(c.t_s || 0) });
+  const target = String(citeTitle || '').trim();
+  const exact = candidates.find((c) => c.title.trim() === target);
+  if (exact) return { workId: exact.work_id, title: exact.title };
+  const wExact = (worksList || []).find((w) => w.title.trim() === target);
+  if (wExact) return { workId: wExact.id, title: wExact.title };
+  const incl = candidates.find((c) => c.title && (c.title.includes(target) || target.includes(c.title)));
+  if (incl) return { workId: incl.work_id, title: incl.title };
+  const wIncl = (worksList || []).find((w) => w.title.includes(target) || target.includes(w.title));
+  if (wIncl) return { workId: wIncl.id, title: wIncl.title };
+  return { workId: candidates[0]?.work_id ?? null, title: target };
+}
+
+function parseAnswerSegments(answerText, hits, cards, worksList = []) {
+  const text = String(answerText || '');
+  if (!text) return [];
+  const out = [];
+  const re = /\[([^\[\]\n]+?)\s+(\d{1,3}:\d{2}(?::\d{2})?)\]/g;
+  let lastIdx = 0;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > lastIdx) out.push({ type: 'text', text: text.slice(lastIdx, m.index) });
+    const t_s = parseTimeStr(m[2]);
+    const matched = matchCandidateWork(m[1], t_s, hits, cards, worksList);
+    out.push({ type: 'cite', label: m[0], title: matched.title || m[1], t_s, workId: matched.workId });
+    lastIdx = re.lastIndex;
+  }
+  if (lastIdx < text.length) out.push({ type: 'text', text: text.slice(lastIdx) });
+  return out;
+}
+
+const DEMO_WORKS = [
+  {
+    id: 1,
+    title: 'STM32 通用定时器 PWM 与 DMA 传输实战',
+    author: 'EmbeddedLab',
+    source_ref: 'https://www.bilibili.com/video/BV1DemoSTM32A1',
+    duration_s: 865,
+    tags: ['嵌入式', 'STM32', '硬件'],
+    one_sentence: '详解 TIM 预分频器 PSC、自动重装载 ARR 公式，以及使用 DMA 循环搬运 PWM 占空比实现零 CPU 占用。',
+    key_points: [
+      'PWM 频率公式为 f_out = f_clk / ((PSC + 1) * (ARR + 1))',
+      '预装载寄存器 ARPE=1 避免修改占空比时产生毛刺脉冲',
+      '结合 DMA Burst 模式自动更新多路 CCR 寄存器',
+    ],
+    related: [{ id: 4, slug: workSlug(4, 'Python Asyncio 异步并发与 FastAPI SSE 流式接口'), title: 'Python Asyncio 异步并发与 FastAPI SSE 流式接口', sim: 0.61, tags: [] }],
+    notes: [
+      { id: 101, t_s: 85, point: 'PWM 频率与 ARR / PSC 精确公式', detail: 'f_pwm = f_tim / ((PSC + 1) * (ARR + 1))，占空比 = CCR / (ARR + 1)。' },
+      { id: 102, t_s: 260, point: '开启影子寄存器 ARPE 防止毛刺', detail: '在更新事件 UEV 到来时统一生效新占空比，避免周期中途跳变。' },
+      { id: 103, t_s: 510, point: 'TIM + DMA 环形缓冲驱动 WS2812', detail: '开启 TIM_DMA_CC1 并设 Circular 模式，CPU 占用降至接近 0%。' },
+    ],
+    segments: [
+      { idx: 0, start_s: 18, end_s: 78, text: '先看 STM32 通用定时器的时钟树，APB1 定时器倍频后通常达到 72MHz 或 84MHz。', evidence_types: ['asr'], ocr_text: '', visual_desc: '' },
+      { idx: 1, start_s: 85, end_s: 165, text: '设置预分频器 PSC 为 71 得到 1MHz 计数频率，再将 ARR 设为 999 即可输出标准 1kHz PWM 波形。', evidence_types: ['asr', 'ocr', 'visual'], ocr_text: 'f_pwm = f_clk / ((PSC+1)*(ARR+1))', visual_desc: '白板推导 PSC 与 ARR 分频公式' },
+      { idx: 2, start_s: 260, end_s: 340, text: '动态调节占空比时务必开启 ARPE 预装载，让 CCR 新值在下一个更新事件 UEV 同步生效。', evidence_types: ['asr', 'ocr'], ocr_text: 'TIM_OC1PreloadConfig(ENABLE)', visual_desc: '' },
+      { idx: 3, start_s: 510, end_s: 615, text: '需要高频更新占空比序列（例如灯带或 DAC 波形）时，使用 DMA Circular 模式直接向 TIMx->CCR1 搬运数组。', evidence_types: ['asr', 'ocr', 'visual'], ocr_text: 'HAL_TIM_PWM_Start_DMA(&htim2, TIM_CHANNEL_1, buf, len)', visual_desc: 'CubeMX 配置 DMA Circular 流程演示' },
+    ],
+    keyframes: [
+      { id: 1001, t_s: 85, filename: 'kf_001.jpg', ocr_text: 'f_pwm = f_clk / ((PSC+1)*(ARR+1))', visual_desc: '定时器分频公式板书页', url: makeSlideDataUrl('STM32 通用定时器分频公式', '01:25 · 时钟与计数关系', ['f_cnt = f_tim / (PSC + 1)', 'f_pwm = f_cnt / (ARR + 1)', 'Duty = CCRx / (ARR + 1)'], '#2563EB') },
+      { id: 1002, t_s: 260, filename: 'kf_002.jpg', ocr_text: 'TIM_OC1PreloadConfig(ENABLE)', visual_desc: '影子寄存器时序图对比', url: makeSlideDataUrl('ARPE 影子寄存器时序', '04:20 · 无毛刺占空比切换', ['ARPE = 1: 写入预装载 -> UEV 生效', 'ARPE = 0: 立即生效 (可能截断周期)'], '#0EA5E9') },
+      { id: 1003, t_s: 510, filename: 'kf_003.jpg', ocr_text: 'HAL_TIM_PWM_Start_DMA(&htim2, TIM_CHANNEL_1, buf, len)', visual_desc: 'DMA 外设搬运配置代码', url: makeSlideDataUrl('TIM + DMA 循环传输', '08:30 · Memory -> CCR1', ['Mode: DMA_CIRCULAR', 'Width: HalfWord / Word', 'HAL_TIM_PWM_Start_DMA(...)'], '#10B981') },
+    ],
+  },
+  {
+    id: 2,
+    title: 'Transformer 自注意力机制与 QKV 缩放推导',
+    author: 'DeepDiveAI',
+    source_ref: 'https://www.youtube.com/watch?v=DemoTransQKV',
+    duration_s: 1120,
+    tags: ['AI', '深度学习', 'Transformer'],
+    one_sentence: '从几何内积视角拆解 Query/Key/Value 计算，并从方差推导为什么点积要除以 sqrt(d_k)。',
+    key_points: [
+      '假设 q 与 k 各分量独立同分布 (0, 1)，点积方差会放大为 d_k',
+      '除以 sqrt(d_k) 将方差拉回 1，避免 Softmax 落入梯度极小的饱和区',
+      '多头注意力把 d_model 切分到 h 个子空间并行捕捉不同语义关系',
+    ],
+    related: [{ id: 5, slug: workSlug(5, 'SQLite FTS5 全文检索与 RRF 混合融合原理解析'), title: 'SQLite FTS5 全文检索与 RRF 混合融合原理解析', sim: 0.68, tags: [] }],
+    notes: [
+      { id: 201, t_s: 145, point: 'QKV 矩阵投影与相似度计算', detail: '每个 token 通过 W_Q/W_K/W_V 投影后，QK^T 衡量词元间相关性权重。' },
+      { id: 202, t_s: 410, point: '为什么点积必须除以 sqrt(d_k)', detail: '当 d_k 较大时点积方差线性放大到 d_k，Softmax 输出趋近 one-hot 导致梯度消失。' },
+      { id: 203, t_s: 740, point: 'Multi-Head Attention 维度切分', detail: '将 d_model=512 拆为 8 个 head_dim=64 的头并行计算后再 Concat 线性投影。' },
+    ],
+    segments: [
+      { idx: 0, start_s: 145, end_s: 230, text: '输入嵌入矩阵 X 分别乘以 W_Q、W_K、W_V 得到查询、键和值向量，点积越大表示语义越相关。', evidence_types: ['asr', 'ocr'], ocr_text: 'Attention(Q,K,V) = softmax(QK^T / sqrt(d_k)) V', visual_desc: '' },
+      { idx: 1, start_s: 410, end_s: 520, text: '重点看缩放因子 sqrt(d_k)：如果向量维度 d_k 是 64 或 512，点积方差就是 d_k，极大正值会把 Softmax 推向饱和区，梯度几乎为 0。', evidence_types: ['asr', 'ocr', 'visual'], ocr_text: 'Var(q·k) = d_k  =>  divide by sqrt(d_k)', visual_desc: 'Softmax 梯度饱和曲线对比图' },
+      { idx: 2, start_s: 740, end_s: 845, text: '多头机制并不是重复算 h 倍参数，而是把 512 维拆成 8 组 64 维子空间，各自关注语法或指代关系后拼回原维度。', evidence_types: ['asr', 'visual'], ocr_text: '', visual_desc: '多头张量 reshape 与 Concat 示意图' },
+    ],
+    keyframes: [
+      { id: 2001, t_s: 145, filename: 'kf_001.jpg', ocr_text: 'Attention(Q,K,V) = softmax(QK^T / sqrt(d_k)) V', visual_desc: 'Scaled Dot-Product 公式页', url: makeSlideDataUrl('Scaled Dot-Product Attention', '02:25 · 核心矩阵公式', ['Q = X W_Q,  K = X W_K,  V = X W_V', 'Scores = (Q K^T) / sqrt(d_k)', 'Output = softmax(Scores) V'], '#2563EB') },
+      { id: 2002, t_s: 410, filename: 'kf_002.jpg', ocr_text: 'Var(q·k) = d_k => divide by sqrt(d_k)', visual_desc: '点积方差与 Softmax 梯度对比', url: makeSlideDataUrl('为什么除以 sqrt(d_k) ？', '06:50 · 方差归一化与梯度保护', ['E[q·k] = 0,  Var(q·k) = d_k', 'Scale by 1/sqrt(d_k) => Var = 1', '防止 Softmax 饱和导致梯度消失'], '#8B5CF6') },
+      { id: 2003, t_s: 740, filename: 'kf_003.jpg', ocr_text: 'h=8 heads, d_k = d_model / h = 64', visual_desc: 'Multi-Head 维度切分示意图', url: makeSlideDataUrl('Multi-Head Attention 切分', '12:20 · 子空间并行投影', ['[B, L, 512] -> [B, 8, L, 64]', 'Concat(head_1..head_8) W_O'], '#0EA5E9') },
+    ],
+  },
+  {
+    id: 3,
+    title: 'Git 分支工作流与 Rebase 冲突排障指南',
+    author: 'DevCraft',
+    source_ref: 'https://www.bilibili.com/video/BV1DemoGitFlow3',
+    duration_s: 675,
+    tags: ['工程化', 'Git', '协作'],
+    one_sentence: '对比 merge 与 rebase 的历史图谱差异，演示交互式变基整理提交与安全 force-with-lease 推送。',
+    key_points: [
+      '公共主分支永远不要 rebase，只对个人特性分支使用 rebase',
+      '推送变基分支必须用 --force-with-lease 防止覆盖队友新提交',
+      '遇到意外失误用 git reflog 找回历史提交指针',
+    ],
+    related: [],
+    notes: [
+      { id: 301, t_s: 95, point: 'Merge vs Rebase 提交树差异', detail: 'Merge 保留真实分支合流节点；Rebase 重放提交保持线性可读历史。' },
+      { id: 302, t_s: 315, point: '为什么用 --force-with-lease 替代 --force', detail: 'push 前检查远程分支引用是否被他人更新，避免误删同事代码。' },
+      { id: 303, t_s: 495, point: 'git reflog 万能后悔药', detail: '记录本地 HEAD 每次移动轨迹，变基或 reset 失误后可秒级恢复。' },
+    ],
+    segments: [
+      { idx: 0, start_s: 95, end_s: 170, text: '团队协作中一条铁律：已被他人拉取的 main 或 release 分支绝对不能 rebase，个人开发分支变基前先确认独立性。', evidence_types: ['asr', 'ocr'], ocr_text: 'git pull --rebase origin main', visual_desc: '' },
+      { idx: 1, start_s: 315, end_s: 405, text: '变基改写了 commit hash，推送个人远程分支请用 git push --force-with-lease，绝不要盲目敲 --force。', evidence_types: ['asr', 'ocr', 'visual'], ocr_text: 'git push --force-with-lease', visual_desc: '终端演示 lease 检查拦截冲突' },
+      { idx: 2, start_s: 495, end_s: 580, text: '万一交互式 squash 删错了提交，立刻执行 git reflog 找到操作前的 SHA，再用 git reset --hard 回到安全点。', evidence_types: ['asr', 'ocr'], ocr_text: 'git reflog && git reset --hard HEAD@{2}', visual_desc: '' },
+    ],
+    keyframes: [
+      { id: 3001, t_s: 95, filename: 'kf_001.jpg', ocr_text: 'git pull --rebase origin main', visual_desc: '分支历史线对比示意图', url: makeSlideDataUrl('Merge vs Rebase 黄金法则', '01:35 · 分支拓扑对比', ['Merge: 保留完整历史分叉节点', 'Rebase: 线性提交，禁止用于公共分支'], '#2563EB') },
+      { id: 3002, t_s: 315, filename: 'kf_002.jpg', ocr_text: 'git push --force-with-lease', visual_desc: '安全强推保护机制演示', url: makeSlideDataUrl('安全强推 --force-with-lease', '05:15 · 拒绝盲目覆盖远程', ['$ git push --force-with-lease', 'Rejected if remote tip changed!'], '#EF4444') },
+      { id: 3003, t_s: 495, filename: 'kf_003.jpg', ocr_text: 'git reflog && git reset --hard HEAD@{2}', visual_desc: 'Reflog 恢复误操作终端画面', url: makeSlideDataUrl('git reflog 恢复提交', '08:15 · 找回丢失 SHA', ['$ git reflog', 'a1b2c3d HEAD@{2}: rebase (start)', '$ git reset --hard a1b2c3d'], '#10B981') },
+    ],
+  },
+  {
+    id: 4,
+    title: 'Python Asyncio 异步并发与 FastAPI SSE 流式接口',
+    author: 'PyBackend',
+    source_ref: 'https://www.youtube.com/watch?v=DemoFastSSE4',
+    duration_s: 968,
+    tags: ['Python', '后端', '异步'],
+    one_sentence: '解析事件循环阻塞陷阱、asyncio.to_thread 桥接同步 IO，以及 FastAPI StreamingResponse 推送 SSE 规范。',
+    key_points: [
+      '同步阻塞调用会卡死单线程事件循环，需使用 asyncio.to_thread 卸载',
+      'SSE 响应需设置 text/event-stream 与 X-Accel-Buffering: no 防止网关缓冲',
+      '客户端断开时通过 request.is_disconnected() 及时退出生成器避免资源泄漏',
+    ],
+    related: [{ id: 1, slug: workSlug(1, 'STM32 通用定时器 PWM 与 DMA 传输实战'), title: 'STM32 通用定时器 PWM 与 DMA 传输实战', sim: 0.61, tags: [] }],
+    notes: [
+      { id: 401, t_s: 130, point: '事件循环阻塞与 asyncio.to_thread', detail: '在 async def 路由中调用同步 SQLite 或文件 IO 时，包一层 asyncio.to_thread 避免阻塞心跳。' },
+      { id: 402, t_s: 420, point: 'FastAPI StreamingResponse SSE 帧格式', detail: '每帧必须以双换行 \\n\\n 结尾，推荐携带 event: 与 data: JSON 行。' },
+      { id: 403, t_s: 710, point: '优雅关闭与断连清理', detail: 'finally 块释放订阅队列并唤醒等待事件，确保 uvicorn 热重载或退出不卡死。' },
+    ],
+    segments: [
+      { idx: 0, start_s: 130, end_s: 235, text: '很多初学者在 async def 里直接写 sqlite3 查询或 requests.get，这会把整个 asyncio 事件循环卡住，正确做法是用 asyncio.to_thread。', evidence_types: ['asr', 'ocr'], ocr_text: 'await asyncio.to_thread(query_sqlite)', visual_desc: '' },
+      { idx: 1, start_s: 420, end_s: 530, text: '实现大模型逐字吐字或任务进度推送时，用 FastAPI StreamingResponse 返回 media_type="text/event-stream"，并加上 X-Accel-Buffering: no。', evidence_types: ['asr', 'ocr', 'visual'], ocr_text: 'StreamingResponse(gen(), media_type="text/event-stream")', visual_desc: 'FastAPI SSE 响应头与帧结构代码' },
+      { idx: 2, start_s: 710, end_s: 805, text: '生产环境还需定期发注释心跳 : heartbeat 防止反向代理超时断开，并在 finally 里注销订阅句柄。', evidence_types: ['asr'], ocr_text: '', visual_desc: '' },
+    ],
+    keyframes: [
+      { id: 4001, t_s: 130, filename: 'kf_001.jpg', ocr_text: 'await asyncio.to_thread(query_sqlite)', visual_desc: '线程池卸载同步 IO 代码块', url: makeSlideDataUrl('避免阻塞 asyncio 事件循环', '02:10 · asyncio.to_thread', ['async def api_events(request):', '  snap = await asyncio.to_thread(read_db)', '  # 保持事件循环秒级响应'], '#2563EB') },
+      { id: 4002, t_s: 420, filename: 'kf_002.jpg', ocr_text: 'StreamingResponse(gen(), media_type="text/event-stream")', visual_desc: 'SSE 双换行帧格式示例', url: makeSlideDataUrl('FastAPI SSE 标准响应', '07:00 · 禁用缓冲与事件帧', ['event: delta', 'data: {"text": "增量片段"}\\n\\n', 'Header: X-Accel-Buffering: no'], '#10B981') },
+    ],
+  },
+  {
+    id: 5,
+    title: 'SQLite FTS5 全文检索与 RRF 混合融合原理解析',
+    author: 'LocalFirstLab',
+    source_ref: 'https://www.bilibili.com/video/BV1DemoFTS5RRF',
+    duration_s: 830,
+    tags: ['数据库', 'SQLite', '检索'],
+    one_sentence: '无需外部向量数据库，用单文件 SQLite FTS5 BM25 词法召回配合内存 NumPy 矩阵余弦与 RRF 实现毫秒级混合检索。',
+    key_points: [
+      'CJK 中文按 unigram+bigram 分词入 FTS5，兼顾高精度字面与英文型号如 STM32F407',
+      'NumPy 内存矩阵缓存批量点积取代逐行 struct.unpack，千级块检索降至毫秒级',
+      'Reciprocal Rank Fusion (RRF, k=60) 无量纲融合向量与 BM25 排序',
+    ],
+    related: [
+      { id: 2, slug: workSlug(2, 'Transformer 自注意力机制与 QKV 缩放推导'), title: 'Transformer 自注意力机制与 QKV 缩放推导', sim: 0.68, tags: [] },
+      { id: 6, slug: workSlug(6, 'Obsidian 双链笔记与知识图谱 MOC 实践'), title: 'Obsidian 双链笔记与知识图谱 MOC 实践', sim: 0.64, tags: [] },
+    ],
+    notes: [
+      { id: 501, t_s: 110, point: '中英文混合 FTS5 分词器设计', detail: '英文提取完整型号 + 拆分连字符子词，中文做 1-gram/2-gram 切分，规避默认 unicode61 无法拆中文短语的缺陷。' },
+      { id: 502, t_s: 360, point: 'RRF 倒数排名融合公式', detail: 'score = 1/(60 + rank_vec) + 1/(60 + rank_bm25)，无需调参即可对齐两种异构打分。' },
+      { id: 503, t_s: 590, point: 'PRAGMA data_version 跨连接缓存失效', detail: '内存 NumPy 矩阵缓存监听 SQLite data_version 与 WAL stat，写入立即失效零脏读。' },
+    ],
+    segments: [
+      { idx: 0, start_s: 110, end_s: 215, text: '纯向量检索搜 STM32F407 这类型号往往不如字面检索精准；我们把中英双语分词喂给 SQLite FTS5，用 bm25(fts, 1.5, 1.0) 给标题更高权重。', evidence_types: ['asr', 'ocr'], ocr_text: 'SELECT chunk_id, -bm25(chunks_fts, 1.5, 1.0) FROM chunks_fts MATCH ?', visual_desc: '' },
+      { idx: 1, start_s: 360, end_s: 465, text: '拿到向量排名与 BM25 排名后，用 RRF 公式 1/(60 + r_vec) + 1/(60 + r_lex) 融合，实测比单向量在精确术语上召回稳定得多。', evidence_types: ['asr', 'ocr', 'visual'], ocr_text: 'RRF(d) = 1/(60+rank_vec) + 1/(60+rank_bm25)', visual_desc: 'Vector vs BM25 vs RRF 对比曲线' },
+      { idx: 2, start_s: 590, end_s: 690, text: '向量点积不用在循环里反序列化 BLOB，而是按维度聚合进 NumPy 矩阵一次 mat @ qvec 完成，配合 data_version 跨连接校验保证实时更新。', evidence_types: ['asr', 'ocr'], ocr_text: 'dots = matrix @ qvec  # < 5ms for 2000 chunks', visual_desc: '' },
+    ],
+    keyframes: [
+      { id: 5001, t_s: 110, filename: 'kf_001.jpg', ocr_text: 'SELECT chunk_id, -bm25(chunks_fts, 1.5, 1.0)', visual_desc: 'FTS5 中英分词与 BM25 权重配置', url: makeSlideDataUrl('SQLite FTS5 中英双语索引', '01:50 · 标题加权 BM25', ['"STM32F407" -> stm32f407 + stm32 + f407', 'CJK -> unigram + bigram tokens', 'bm25(chunks_fts, 1.5, 1.0)'], '#2563EB') },
+      { id: 5002, t_s: 360, filename: 'kf_002.jpg', ocr_text: 'RRF(d) = 1/(60+rank_vec) + 1/(60+rank_bm25)', visual_desc: 'RRF 融合公式与矩阵点积加速', url: makeSlideDataUrl('RRF 混合融合 + NumPy 矩阵缓存', '06:00 · 单文件 SQLite 毫秒级检索', ['dots = matrix @ qvec', 'RRF k = 60 (scale-invariant)', 'PRAGMA data_version cache guard'], '#10B981') },
+    ],
+  },
+  {
+    id: 6,
+    title: 'Obsidian 双链笔记与知识图谱 MOC 实践',
+    author: 'PKMStudio',
+    source_ref: 'https://www.bilibili.com/video/BV1DemoObsMOC6',
+    duration_s: 632,
+    tags: ['PKM', 'Obsidian', '知识管理'],
+    one_sentence: '建立自动化导入内容与手写批注保护区边界，结合标签 MOC 与语义双链打造长青视频知识图谱。',
+    key_points: [
+      '使用 HTML 注释边界 <!-- videokb:auto-start/end --> 隔离机器生成与人工批注',
+      '通过内容 SHA-256 哈希实现增量跳过，避免重复写入打乱修改时间',
+      '基于视频均值向量余弦相似度自动推荐 [[相关视频]] 构建图谱连接',
+    ],
+    related: [{ id: 5, slug: workSlug(5, 'SQLite FTS5 全文检索与 RRF 混合融合原理解析'), title: 'SQLite FTS5 全文检索与 RRF 混合融合原理解析', sim: 0.64, tags: [] }],
+    notes: [
+      { id: 601, t_s: 90, point: '保护区标记避免覆写手写思考', detail: 'auto-start 与 auto-end 之外的文字以及自定义 YAML 属性在重新导出时保持原样。' },
+      { id: 602, t_s: 280, point: '本地回链 #work=<id>&t=<sec>', detail: '在 Obsidian 点击时间戳可直接拉起本地 Web 工作台详情抽屉并定位播放。' },
+      { id: 603, t_s: 460, point: 'MOC 总目录与标签页自动维护', detail: '通过 .videokb_export_state.json 精确追踪托管文件，绝不误删用户自建标签页。' },
+    ],
+    segments: [
+      { idx: 0, start_s: 90, end_s: 190, text: '把视频导出到 Obsidian 最大痛点是二次同步会覆盖手写批注。只要用 videokb:auto-start 和 auto-end 建立手写批注保护区包裹机器生成内容，保护区外的手写笔记和 aliases 属性就能安全保留。', evidence_types: ['asr', 'ocr'], ocr_text: '<!-- videokb:auto-start --> ... <!-- videokb:auto-end -->', visual_desc: '' },
+      { idx: 1, start_s: 280, end_s: 380, text: '选择 local 链接模式时，时间戳会写成 http://127.0.0.1:8765/#work=id&t=sec，配合本地工作台一键跳回对应画面。', evidence_types: ['asr', 'ocr', 'visual'], ocr_text: '#work=6&t=280', visual_desc: 'Obsidian 点击回链唤醒 Web 抽屉演示' },
+      { idx: 2, start_s: 460, end_s: 550, text: '导出器还会自动生成 _VideoKB_Index.md 总目录与 Tags 目录，并按均值向量余弦计算相关视频双链。', evidence_types: ['asr'], ocr_text: '', visual_desc: '' },
+    ],
+    keyframes: [
+      { id: 6001, t_s: 90, filename: 'kf_001.jpg', ocr_text: '<!-- videokb:auto-start --> ... <!-- videokb:auto-end -->', visual_desc: '保护区结构与增量哈希字段', url: makeSlideDataUrl('Obsidian 手写批注保护区', '01:30 · 增量导出零覆盖', ['---', 'videokb_hash: "sha256..."', 'aliases: ["自定义别名"]', '---', '<!-- videokb:auto-start --> ... <!-- videokb:auto-end -->', '## 我的批注 (100% 保留)'], '#2563EB') },
+      { id: 6002, t_s: 280, filename: 'kf_002.jpg', ocr_text: '#work=6&t=280', visual_desc: '双向回链与图谱视图', url: makeSlideDataUrl('双向工作流与 MOC 图谱', '04:40 · 双向联动', ['local: http://127.0.0.1:8765/#work=6&t=280', 'external: B站 / YouTube 精确秒跳', 'MOC: _VideoKB_Index.md & Tags/*.md'], '#8B5CF6') },
+    ],
+  },
+];
+
+const PRESET_QUESTIONS = [
+  { label: 'STM32 PWM 频率与 DMA 怎么配？', query: 'STM32 定时器 ARR 和 PSC 怎么决定 PWM 频率，如何用 DMA 更新？' },
+  { label: 'Transformer 为何除以 sqrt(d_k)？', query: 'Transformer 注意力机制为什么要除以 sqrt(d_k)？' },
+  { label: 'FTS5 与向量怎么 RRF 融合？', query: 'SQLite FTS5 全文检索和向量怎么通过 RRF 融合并实现跨连接缓存？' },
+  { label: 'Obsidian 怎么保护手写批注？', query: 'Obsidian 导出如何保护手写批注与实现 #work 回链？' },
+];
+
+const MCP_SCENARIOS = [
+  {
+    name: '场景 1: 跨视频技术问答 (search_video_knowledge)',
+    workId: 1,
+    userPrompt: '帮我查一下本地知识库里 STM32 定时器的 PWM 频率怎么算，还有为什么要开 ARPE？',
+    toolCallJson: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'tools/call',
+      params: {
+        name: 'search_video_knowledge',
+        arguments: { query: 'STM32 PWM 频率 ARR PSC ARPE', top_k: 4, tags: ['STM32'] },
+      },
+    }, null, 2),
+    toolResultJson: JSON.stringify({
+      ok: true,
+      cards: [{
+        work_id: 1,
+        title: 'STM32 通用定时器 PWM 与 DMA 传输实战',
+        timestamp: '01:25',
+        point: 'PWM 频率与 ARR / PSC 精确公式',
+        detail: 'f_pwm = f_tim / ((PSC + 1) * (ARR + 1))，占空比 = CCR / (ARR + 1)。',
+        external_url: 'https://www.bilibili.com/video/BV1DemoSTM32A1?t=85',
+      }],
+      hits: [{
+        work_id: 1,
+        timestamp: '04:20',
+        evidence_types: ['asr', 'ocr'],
+        text: '动态调节占空比时务必开启 ARPE 预装载，让 CCR 新值在下一个更新事件 UEV 同步生效。',
+      }],
+    }, null, 2),
+    assistantAnswer: '根据你知识库中的《STM32 通用定时器 PWM 与 DMA 传输实战》：\n1. PWM 频率由预分频器 PSC 和自动重装载值 ARR 共同决定：f_pwm = f_tim / ((PSC + 1) * (ARR + 1))，例如 72MHz 下设 PSC=71、ARR=999 可得 1kHz [STM32 通用定时器 PWM 与 DMA 传输实战 01:25]。\n2. 动态修改占空比建议开启预装载寄存器 ARPE=1，让新 CCR 值等待更新事件 UEV 同步生效，避免周期中途产生毛刺脉冲 [STM32 通用定时器 PWM 与 DMA 传输实战 04:20]。',
+    cards: [{ work_id: 1, title: 'STM32 通用定时器 PWM 与 DMA 传输实战', t_s: 85 }],
+    hits: [{ work_id: 1, title: 'STM32 通用定时器 PWM 与 DMA 传输实战', start_s: 260 }],
+  },
+  {
+    name: '场景 2: 深入读取单篇视频详情 (get_video_detail)',
+    workId: 5,
+    userPrompt: '展开看看第 5 号视频《SQLite FTS5 全文检索与 RRF 混合融合》的全部卡片和转写要点。',
+    toolCallJson: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 15,
+      method: 'tools/call',
+      params: {
+        name: 'get_video_detail',
+        arguments: { work_id: 5, include_transcript: true, max_segments: 20 },
+      },
+    }, null, 2),
+    toolResultJson: JSON.stringify({
+      ok: true,
+      video: { id: 5, title: 'SQLite FTS5 全文检索与 RRF 混合融合原理解析', duration: '13:50', notes: 3 },
+      cards: [
+        { timestamp: '01:50', point: '中英文混合 FTS5 分词器设计' },
+        { timestamp: '06:00', point: 'RRF 倒数排名融合公式' },
+        { timestamp: '09:50', point: 'PRAGMA data_version 跨连接缓存失效' },
+      ],
+    }, null, 2),
+    assistantAnswer: '第 5 号视频总结了单文件 SQLite 实现毫秒级混合检索的三项核心设计：\n1. 中英文混合分词（CJK unigram/bigram + 英文型号分词）配合 bm25(chunks_fts, 1.5, 1.0) [SQLite FTS5 全文检索与 RRF 混合融合原理解析 01:50]。\n2. 使用 RRF (k=60) 无量纲融合向量排名与 BM25 排名 [SQLite FTS5 全文检索与 RRF 混合融合原理解析 06:00]。\n3. NumPy 内存矩阵缓存监听 PRAGMA data_version 与 WAL 状态，兼顾速度与实时一致性 [SQLite FTS5 全文检索与 RRF 混合融合原理解析 09:50]。',
+    cards: [{ work_id: 5, title: 'SQLite FTS5 全文检索与 RRF 混合融合原理解析', t_s: 110 }],
+    hits: [{ work_id: 5, title: 'SQLite FTS5 全文检索与 RRF 混合融合原理解析', start_s: 360 }],
+  },
+];
+
+const MCP_CONFIG_SNIPPET = JSON.stringify({
+  mcpServers: {
+    videokb: {
+      command: '/path/to/videokb/.venv/bin/python',
+      args: ['-m', 'videokb', 'mcp', '--transport', 'stdio'],
+      env: {
+        VIDEOKB_DATA_DIR: '/path/to/videokb/data',
+      },
+    },
+  },
+}, null, 2);
+
+if (typeof document !== 'undefined') {
+  createApp({
+    setup() {
+      const works = ref(DEMO_WORKS);
+      const presetQuestions = PRESET_QUESTIONS;
+      const mcpScenarios = MCP_SCENARIOS;
+      const mcpConfigSnippet = MCP_CONFIG_SNIPPET;
+
+      const workSearch = ref('');
+      const workTagFilter = ref('');
+      const selectedWorkIds = ref([]);
+
+      const scopeMode = ref('all');
+      const scopeTags = ref([]);
+      const questionInput = ref('');
+      const chatMessages = ref([]);
+      const isStreaming = ref(false);
+      const chatScrollRef = ref(null);
+      let msgSeq = 1;
+      let streamTimer = null;
+
+      const drawerOpen = ref(false);
+      const drawerWorkId = ref(null);
+      const drawerTab = ref('notes');
+      const currentTime = ref(0);
+      const transcriptFilter = ref('');
+      const demoPlaying = ref(false);
+      let playTimer = null;
+
+      const mcpModalOpen = ref(false);
+      const mcpScenarioIdx = ref(0);
+
+      const obsidianModalOpen = ref(false);
+      const obsidianWorkId = ref(1);
+      const obsidianLinkMode = ref('external');
+      const obsidianViewTab = ref('note');
+
+      const toastMsg = ref('');
+      let toastTimer = null;
+      const toast = (msg) => {
+        toastMsg.value = msg;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { toastMsg.value = ''; }, 3200);
+      };
+
+      const padId = (id) => (id == null ? '0000' : String(id).padStart(4, '0'));
+      const evidenceLabel = (ev) => ({ asr: '语音', ocr: '画面文字', visual: '画面' }[ev] || ev);
+      const evidenceClass = (ev) => {
+        if (ev === 'asr') return 'bg-accentsoft text-accent';
+        if (ev === 'ocr') return 'bg-amber-50 text-amber-800 border border-amber-200/70';
+        if (ev === 'visual') return 'bg-emerald-50 text-emerald-700 border border-emerald-200/70';
+        return 'bg-canvas text-mutefg border border-line';
+      };
+
+      const totalChunks = computed(() => works.value.reduce((a, w) => a + w.segments.length, 0));
+      const totalNotes = computed(() => works.value.reduce((a, w) => a + w.notes.length, 0));
+      const totalKeyframes = computed(() => works.value.reduce((a, w) => a + w.keyframes.length, 0));
+
+      const allTags = computed(() => {
+        const counts = new Map();
+        for (const w of works.value) {
+          for (const t of w.tags) counts.set(t, (counts.get(t) || 0) + 1);
+        }
+        return Array.from(counts.entries())
+          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+          .map(([tag, count]) => ({ tag, count }));
+      });
+
+      const filteredWorks = computed(() => {
+        const q = workSearch.value.trim().toLowerCase();
+        const tag = workTagFilter.value;
+        return works.value.filter((w) => {
+          if (tag && !w.tags.includes(tag)) return false;
+          if (!q) return true;
+          const hay = [String(w.id), padId(w.id), w.title, w.one_sentence, ...w.tags].join('\n').toLowerCase();
+          return hay.includes(q);
+        });
+      });
+
+      const allVisibleSelected = computed(() => {
+        if (!filteredWorks.value.length) return false;
+        const sel = new Set(selectedWorkIds.value);
+        return filteredWorks.value.every((w) => sel.has(w.id));
+      });
+
+      const toggleSelectAllVisible = () => {
+        const ids = filteredWorks.value.map((w) => w.id);
+        if (allVisibleSelected.value) {
+          const drop = new Set(ids);
+          selectedWorkIds.value = selectedWorkIds.value.filter((id) => !drop.has(id));
+        } else {
+          selectedWorkIds.value = Array.from(new Set([...selectedWorkIds.value, ...ids]));
+        }
+      };
+
+      const toggleWorkSelected = (id) => {
+        if (selectedWorkIds.value.includes(id)) {
+          selectedWorkIds.value = selectedWorkIds.value.filter((x) => x !== id);
+        } else {
+          selectedWorkIds.value = [...selectedWorkIds.value, id];
+        }
+      };
+
+      const toggleScopeTag = (tag) => {
+        if (scopeTags.value.includes(tag)) {
+          scopeTags.value = scopeTags.value.filter((t) => t !== tag);
+        } else {
+          scopeTags.value = [...scopeTags.value, tag];
+        }
+      };
+
+      const scrollChatBottom = () => {
+        nextTick(() => {
+          if (chatScrollRef.value) chatScrollRef.value.scrollTop = chatScrollRef.value.scrollHeight;
+        });
+      };
+
+      function tokenize(text) {
+        const low = String(text || '').toLowerCase();
+        const words = low.match(/[a-z0-9_+#]+/g) || [];
+        const cjkRuns = low.match(/[\u4e00-\u9fff]+/g) || [];
+        const grams = [];
+        for (const run of cjkRuns) {
+          for (let i = 0; i < run.length; i += 1) {
+            if (i + 1 < run.length) grams.push(run.slice(i, i + 2));
+          }
+          if (run.length === 1) grams.push(run);
+        }
+        return Array.from(new Set([...words, ...grams])).filter((t) => t.length >= 2 || /^[a-z0-9]$/.test(t));
+      }
+
+      function scoreText(terms, rawQuery, targetText) {
+        const low = String(targetText || '').toLowerCase();
+        if (!low || !terms.length) return 0;
+        let hits = 0;
+        for (const t of terms) {
+          if (low.includes(t)) hits += t.length >= 3 ? 2 : 1;
+        }
+        if (rawQuery.length >= 2 && low.includes(rawQuery.toLowerCase())) hits += 4;
+        return hits;
+      }
+
+      function runLocalHybridSearch(query) {
+        let scoped = works.value;
+        if (scopeMode.value === 'tags' && scopeTags.value.length) {
+          scoped = scoped.filter((w) => scopeTags.value.some((t) => w.tags.includes(t)));
+        } else if (scopeMode.value === 'selected') {
+          scoped = scoped.filter((w) => selectedWorkIds.value.includes(w.id));
+        }
+        const terms = tokenize(query);
+        const cardHits = [];
+        const chunkHits = [];
+        for (const w of scoped) {
+          for (const n of w.notes) {
+            const s = scoreText(terms, query, `${w.title} ${w.tags.join(' ')} ${n.point} ${n.detail}`);
+            if (s > 0) cardHits.push({ work_id: w.id, title: w.title, t_s: n.t_s, point: n.point, detail: n.detail, score: s });
+          }
+          for (const seg of w.segments) {
+            const combined = `${w.title} ${seg.text} ${seg.ocr_text || ''} ${seg.visual_desc || ''}`;
+            const s = scoreText(terms, query, combined);
+            if (s > 0) {
+              chunkHits.push({
+                work_id: w.id,
+                title: w.title,
+                start_s: seg.start_s,
+                end_s: seg.end_s,
+                text: seg.text,
+                evidence_types: seg.evidence_types,
+                score: s,
+              });
+            }
+          }
+        }
+        cardHits.sort((a, b) => b.score - a.score);
+        chunkHits.sort((a, b) => b.score - a.score);
+        return { cards: cardHits.slice(0, 3), hits: chunkHits.slice(0, 4) };
+      }
+
+      function buildDemoAnswer(query, cards, hits) {
+        if (!cards.length && !hits.length) {
+          return '当前检索范围内未找到匹配的示例片段。你可以切换到「全部示例」，或点击上方预置问题体验证据溯源回答。';
+        }
+        const lines = [`基于本地混合检索（知识卡片优先 + 片段溯源），为你整理关于「${query}」的核心依据：`];
+        cards.slice(0, 2).forEach((c, idx) => {
+          lines.push(`${idx + 1}. ${c.point}：${c.detail} [${c.title} ${fmtT(c.t_s)}]`);
+        });
+        hits.slice(0, 2).forEach((h) => {
+          lines.push(`- 补充原文片段：${h.text} [${h.title} ${fmtT(h.start_s)}]`);
+        });
+        return lines.join('\n');
+      }
+
+      function stopStreaming() {
+        if (streamTimer) {
+          clearInterval(streamTimer);
+          streamTimer = null;
+        }
+        isStreaming.value = false;
+      }
+
+      function newConversation() {
+        stopStreaming();
+        chatMessages.value = [];
+      }
+
+      function askPreset(q) {
+        questionInput.value = q;
+        sendQuestion();
+      }
+
+      function sendQuestion() {
+        const q = questionInput.value.trim();
+        if (!q || isStreaming.value) return;
+        if (scopeMode.value === 'selected' && !selectedWorkIds.value.length) {
+          return toast('请先在示例知识库勾选至少一个视频');
+        }
+        if (scopeMode.value === 'tags' && !scopeTags.value.length) {
+          return toast('请先选择至少一个标签');
+        }
+
+        const { cards, hits } = runLocalHybridSearch(q);
+        const fullText = buildDemoAnswer(q, cards, hits);
+
+        chatMessages.value.push({ id: msgSeq++, role: 'user', answer: q });
+        chatMessages.value.push({
+          id: msgSeq++,
+          role: 'assistant',
+          answer: '',
+          cards,
+          hits,
+          streaming: true,
+        });
+        const target = chatMessages.value[chatMessages.value.length - 1];
+        questionInput.value = '';
+        isStreaming.value = true;
+        scrollChatBottom();
+
+        let pos = 0;
+        streamTimer = setInterval(() => {
+          pos = Math.min(fullText.length, pos + 6);
+          target.answer = fullText.slice(0, pos);
+          scrollChatBottom();
+          if (pos >= fullText.length) {
+            target.streaming = false;
+            stopStreaming();
+          }
+        }, 18);
+      }
+
+      function jumpToCitation(seg, msg) {
+        if (seg.workId) {
+          openWorkDrawer(seg.workId, seg.t_s);
+        } else if (msg.hits && msg.hits.length) {
+          openWorkDrawer(msg.hits[0].work_id, seg.t_s);
+        }
+      }
+
+      // ---- 详情抽屉 & 模拟播放器 ----
+      const drawerWork = computed(() => works.value.find((w) => w.id === drawerWorkId.value) || null);
+
+      const nearestKeyframe = computed(() => {
+        const kfs = drawerWork.value?.keyframes || [];
+        if (!kfs.length) return null;
+        let best = kfs[0];
+        let diff = Math.abs(best.t_s - currentTime.value);
+        for (const k of kfs) {
+          const d = Math.abs(k.t_s - currentTime.value);
+          if (d < diff) {
+            best = k;
+            diff = d;
+          }
+        }
+        return best;
+      });
+
+      const drawerExternalJumpUrl = computed(() => {
+        if (!drawerWork.value) return '';
+        return buildExternalUrl(drawerWork.value.source_ref, currentTime.value);
+      });
+
+      const filteredSegments = computed(() => {
+        const segs = drawerWork.value?.segments || [];
+        const kw = transcriptFilter.value.trim().toLowerCase();
+        if (!kw) return segs;
+        return segs.filter((s) => s.text.toLowerCase().includes(kw));
+      });
+
+      const activeSegmentIdx = computed(() => {
+        const segs = drawerWork.value?.segments || [];
+        for (const s of segs) {
+          if (currentTime.value >= s.start_s && currentTime.value <= s.end_s) return s.idx;
+        }
+        return -1;
+      });
+
+      const activeNoteId = computed(() => {
+        const notes = drawerWork.value?.notes || [];
+        let best = null;
+        let bestDiff = 25;
+        for (const n of notes) {
+          const d = Math.abs(n.t_s - currentTime.value);
+          if (d < bestDiff) {
+            best = n.id;
+            bestDiff = d;
+          }
+        }
+        return best;
+      });
+
+      function highlightTokens(text, query) {
+        const raw = String(text || '');
+        const kw = String(query || '').trim();
+        if (!kw) return [{ text: raw, match: false }];
+        const lowRaw = raw.toLowerCase();
+        const lowKw = kw.toLowerCase();
+        const out = [];
+        let pos = 0;
+        while (pos < raw.length) {
+          const hit = lowRaw.indexOf(lowKw, pos);
+          if (hit === -1) {
+            out.push({ text: raw.slice(pos), match: false });
+            break;
+          }
+          if (hit > pos) out.push({ text: raw.slice(pos, hit), match: false });
+          out.push({ text: raw.slice(hit, hit + kw.length), match: true });
+          pos = hit + kw.length;
+        }
+        return out;
+      }
+
+      function stopDemoPlay() {
+        if (playTimer) {
+          clearInterval(playTimer);
+          playTimer = null;
+        }
+        demoPlaying.value = false;
+      }
+
+      function toggleDemoPlay() {
+        if (demoPlaying.value) {
+          stopDemoPlay();
+          return;
+        }
+        if (!drawerWork.value) return;
+        demoPlaying.value = true;
+        playTimer = setInterval(() => {
+          if (!drawerWork.value) return stopDemoPlay();
+          const next = currentTime.value + 1;
+          if (next >= drawerWork.value.duration_s) {
+            currentTime.value = drawerWork.value.duration_s;
+            stopDemoPlay();
+          } else {
+            currentTime.value = next;
+          }
+        }, 500);
+      }
+
+      function seekTo(sec) {
+        currentTime.value = Math.max(0, Number(sec) || 0);
+        toast(`已定位到 ${fmtT(currentTime.value)}`);
+      }
+
+      function openWorkDrawer(workId, seekSeconds = null) {
+        stopDemoPlay();
+        drawerWorkId.value = workId;
+        drawerOpen.value = true;
+        drawerTab.value = 'notes';
+        transcriptFilter.value = '';
+        currentTime.value = seekSeconds !== null ? Math.max(0, Number(seekSeconds) || 0) : 0;
+        if (seekSeconds !== null) {
+          toast(`已打开详情并定位到 ${fmtT(currentTime.value)}`);
+        }
+      }
+
+      function closeDrawer() {
+        stopDemoPlay();
+        drawerOpen.value = false;
+      }
+
+      // ---- 两大杀手锏弹窗 ----
+      const currentMcpScenario = computed(() => mcpScenarios[mcpScenarioIdx.value] || mcpScenarios[0]);
+
+      function openMcpModal() {
+        mcpModalOpen.value = true;
+      }
+
+      const linkModes = [
+        { id: 'external', label: 'external (平台外链)' },
+        { id: 'local', label: 'local (本地回链)' },
+        { id: 'plain', label: 'plain (纯文本)' },
+      ];
+
+      function formatDemoTs(work, t_s) {
+        const label = fmtT(t_s);
+        const sec = Math.max(0, Math.floor(t_s));
+        if (obsidianLinkMode.value === 'external') {
+          return `[${label}](${buildExternalUrl(work.source_ref, sec)})`;
+        }
+        if (obsidianLinkMode.value === 'local') {
+          return `[${label}](http://127.0.0.1:8765/#work=${work.id}&t=${sec})`;
+        }
+        return `**[${label}]**`;
+      }
+
+      const obsidianNoteSlug = computed(() => {
+        const w = works.value.find((x) => x.id === obsidianWorkId.value) || works.value[0];
+        return workSlug(w.id, w.title);
+      });
+
+      const obsidianNotePath = computed(() => `Vault/${obsidianNoteSlug.value}/${obsidianNoteSlug.value}.md`);
+
+      const obsidianPreviewText = computed(() => {
+        const w = works.value.find((x) => x.id === obsidianWorkId.value) || works.value[0];
+        if (obsidianViewTab.value === 'moc') {
+          const tagLines = allTags.value.map((t) => `- [[Tags/${slugify(t.tag, 60)}|#${t.tag}]] (${t.count})`);
+          const vidLines = works.value.map((x) => {
+            const sl = workSlug(x.id, x.title);
+            return `- [[${sl}|${x.title}]] (${fmtT(x.duration_s)})`;
+          });
+          return [
+            '# VideoKB 知识库总目录',
+            '',
+            `> 共 ${works.value.length} 个作品（已入库 ${works.value.length} 篇），覆盖 ${allTags.value.length} 个标签。`,
+            '',
+            '## 标签索引',
+            '',
+            ...tagLines,
+            '',
+            '## 视频清单',
+            '',
+            ...vidLines,
+          ].join('\n');
+        }
+
+        const lines = [
+          '---',
+          `title: ${JSON.stringify(w.title)}`,
+          `source: ${JSON.stringify(w.source_ref)}`,
+          `duration: "${fmtT(w.duration_s)}"`,
+          `tags: ${JSON.stringify(w.tags)}`,
+          `work_id: ${w.id}`,
+          'videokb_hash: "8f3c2d9a41e7...（增量跳过校验码）"',
+          'aliases:',
+          `  - "${w.title.split(' ')[0]} 笔记"  # 自定义属性在重复导出时自动保留`,
+          '---',
+          '',
+          '<!-- videokb:auto-start -->',
+          `# ${w.title}`,
+          '',
+          `> ${w.one_sentence}`,
+          '',
+          ...w.key_points.map((kp, i) => `${i + 1}. ${kp}`),
+          '',
+          '## 知识卡片',
+          '',
+          ...w.notes.flatMap((n) => [`- ${formatDemoTs(w, n.t_s)} **${n.point}**`, `  - ${n.detail}`]),
+          '',
+          '## 逐段知识',
+          '',
+          ...w.segments.slice(0, 2).flatMap((s) => {
+            const arr = [`- ${formatDemoTs(w, s.start_s)} ${s.text}`];
+            if (s.ocr_text) arr.push(`  - 画面文字：${s.ocr_text}`);
+            return arr;
+          }),
+        ];
+        if (w.related && w.related.length) {
+          lines.push('', '## 相关视频', '');
+          for (const rel of w.related) {
+            lines.push(`- [[${rel.slug}|${rel.title}]] (相似度 ${rel.sim.toFixed(2)})`);
+          }
+        }
+        lines.push(
+          '',
+          '<!-- videokb:auto-end -->',
+          '',
+          '## 我的批注',
+          '',
+          '> 这里是我在 Obsidian 手写的思考与 [[自定义项目笔记]]，再次导出不会被覆盖。',
+        );
+        return lines.join('\n');
+      });
+
+      function openObsidianModal(wid = null) {
+        if (wid != null) obsidianWorkId.value = wid;
+        obsidianModalOpen.value = true;
+      }
+
+      async function copyText(txt, okMsg) {
+        try {
+          await navigator.clipboard.writeText(txt);
+          toast(okMsg);
+        } catch {
+          toast('请手动选中文本框内容复制');
+        }
+      }
+
+      function onGlobalKeydown(e) {
+        if (e.key === 'Escape') {
+          if (mcpModalOpen.value) mcpModalOpen.value = false;
+          else if (obsidianModalOpen.value) obsidianModalOpen.value = false;
+          else if (drawerOpen.value) closeDrawer();
+        }
+      }
+
+      onMounted(() => {
+        document.addEventListener('keydown', onGlobalKeydown);
+      });
+
+      onUnmounted(() => {
+        document.removeEventListener('keydown', onGlobalKeydown);
+        stopStreaming();
+        stopDemoPlay();
+        clearTimeout(toastTimer);
+      });
+
+      return {
+        works,
+        presetQuestions,
+        mcpScenarios,
+        mcpConfigSnippet,
+        workSearch,
+        workTagFilter,
+        selectedWorkIds,
+        scopeMode,
+        scopeTags,
+        questionInput,
+        chatMessages,
+        isStreaming,
+        chatScrollRef,
+        drawerOpen,
+        drawerWorkId,
+        drawerWork,
+        drawerTab,
+        currentTime,
+        transcriptFilter,
+        demoPlaying,
+        mcpModalOpen,
+        mcpScenarioIdx,
+        currentMcpScenario,
+        obsidianModalOpen,
+        obsidianWorkId,
+        obsidianLinkMode,
+        obsidianViewTab,
+        linkModes,
+        obsidianNotePath,
+        obsidianPreviewText,
+        toastMsg,
+        padId,
+        fmtT,
+        evidenceLabel,
+        evidenceClass,
+        totalChunks,
+        totalNotes,
+        totalKeyframes,
+        allTags,
+        filteredWorks,
+        allVisibleSelected,
+        toggleSelectAllVisible,
+        toggleWorkSelected,
+        toggleScopeTag,
+        newConversation,
+        askPreset,
+        sendQuestion,
+        parseAnswerSegments,
+        jumpToCitation,
+        nearestKeyframe,
+        drawerExternalJumpUrl,
+        filteredSegments,
+        activeSegmentIdx,
+        activeNoteId,
+        highlightTokens,
+        toggleDemoPlay,
+        seekTo,
+        openWorkDrawer,
+        closeDrawer,
+        openMcpModal,
+        openObsidianModal,
+        copyText,
+      };
+    },
+  }).mount('#app');
+}
+</script>
+</body>
+</html>

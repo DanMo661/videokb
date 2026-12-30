@@ -91,7 +91,8 @@ def _parse_mcp_json_result(call_res: Any) -> dict[str, Any]:
 
 
 def test_v05_version():
-    assert __version__ == "0.5.0"
+    parts = tuple(int(p) for p in __version__.split(".")[:3])
+    assert parts >= (0, 5, 0)
 
 
 def test_mcp_stdio_end_to_end(tmp_path):

@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.0.0 (2026-12-30)
+
+First stable open-source release of **VideoKB**, consolidating the full v0.2–v0.5 local-first architecture with production packaging, bilingual documentation, an interactive zero-install web demo, CI automation, and container/Windows installers.
+
+### Highlights
+- **Full Local-First Video Knowledge Pipeline (v0.2–v0.5)**:
+  - **Zero-PyTorch Hybrid Core**: `fastembed` (`BAAI/bge-small-zh-v1.5`, 512-dim ONNXRuntime), `imageio-ffmpeg` bundled FFmpeg, `yt-dlp` unified webpage capture, and pure-`httpx` OpenAI-compatible client supporting Zero-Key local mode, passwordless local Ollama (proxy-bypassed), cloud APIs, and `ZHIPU_API_KEY` backward compatibility.
+  - **Subtitle-First & Audio/Video Ingestion**: Platform subtitles first (`VTT`/`SRT`/`json3`) skipping Whisper when available, optional `[whisper]` GPU/CPU int8 ASR, pure audio media support, drag-and-drop Web upload (`POST /api/upload`), and realtime SSE progress (`GET /api/events`).
+  - **Segmented Keyframes & Local RapidOCR Pre-Filtering**: Duration-bucketed keyframe extraction with pure-Pillow dHash deduplication, optional `[ocr]` (`rapidocr-onnxruntime`) pre-filtering (`hybrid` / `local_ocr` / `vlm_all`), and `media_retention` lifecycle management (`keep` / `compress_480p` / `audio_only`).
+  - **Sub-20ms Hybrid Retrieval & Two-Tier Architecture**: Evidence-enriched chunking (`full` / `asr` / `asr+ocr` / `asr+visual` / `asr+ts` / `uniform`), SQLite FTS5 bilingual BM25 (`chunks_fts` / `notes_fts`), thread-safe in-memory NumPy matrix cache with `PRAGMA data_version` cross-connection invalidation, and RRF fusion across knowledge cards and transcript chunks.
+  - **No-Build Vue 3 Consumption Workbench**: Zero-`v-html` XSS-safe ESM UI with SSE streaming multi-turn Q&A, clickable `[title mm:ss]` citation pills, slide-over detail drawer, second-level HTML5 `<video>`/`<audio>` playback with external platform timestamp fallback, card/tag CRUD, and `#work=<id>&t=<sec>` deep linking.
+  - **Obsidian Two-Way Sync & Native MCP Server**: Protected user annotation zones (`<!-- videokb:auto-start/end -->`), custom frontmatter & rename migration, SHA-256 incremental skips, 3 timestamp link modes (`external` / `local` / `plain`), `_VideoKB_Index.md` + `Tags/*.md` MOCs, similarity-based `[[wikilinks]]`, and native `[mcp]` server (`stdio` & `streamable-http`, 5 tools + 1 resource).
+- **v1.0.0 Open-Source Release Infrastructure**:
+  - **Zero-Install GitHub Pages Demo (`docs/index.html`)**: Self-contained Vue 3 ESM interactive showcase with 6 public programming/AI tutorials, local hybrid search simulation, video detail drawer, MCP JSON-RPC dialogue simulator, and Obsidian note/MOC live preview.
+  - **Bilingual Documentation**: Rewritten `README.md` (English) and `README_ZH.md` (Simplified Chinese) with Mermaid architecture diagram, competitor comparison matrix, 3-step Quick Start, MCP & Obsidian workflows, CLI reference, and verified benchmarks; plus `CONTRIBUTING.md` and GitHub issue templates.
+  - **CI, Docker & Windows Installer**: Added `.github/workflows/ci.yml` (`lint-and-core` without optional extras + `full-mcp` with Node `Vue.compile()`), slim zero-PyTorch `Dockerfile` / `docker-compose.yml` / `.dockerignore`, PowerShell 5.1-compatible `install.ps1` (with `-Extras` & `-NoMirror`), hardened `.bat` launchers, and `tests/test_v10_release.py` release gate checks.
+
 ## v0.5.0 (2026-12-30)
 
 ### Highlights

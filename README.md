@@ -1,132 +1,257 @@
-# VideoKB 视频知识库
+English | [简体中文](README_ZH.md)
 
-把视频（口播 / 教程类）转成**可检索、可溯源**的本地知识库：导入 → ASR / 关键帧处理 → 本地检索问答 → Obsidian 导出。
+# VideoKB
 
-## 功能
+**Turn videos and podcasts into a verifiable, cross-video local knowledge base — searchable in milliseconds, synced two-way with Obsidian, and natively exposed to AI agents via MCP.**
 
-- **导入**：本地视频/音频文件、目录、网页或直链 URL；支持平台字幕优先（VTT/SRT/json3 跳过 Whisper）、分段配额抽帧 + dHash 去重、本地 RapidOCR 预筛（可选 `[ocr]`）、语音转写（可选 `[whisper]`）与可选视觉大模型理解
-- **Web 拖拽上传与实时 SSE 进度**：支持在页面直接拖拽视频/音频上传（`POST /api/upload`），后台任务通过 `GET /api/events` SSE 实时推送细粒度阶段与百分比
-- **高速混合检索**：Zero-Key 纯本地默认即用，使用内存 NumPy 矩阵缓存 + SQLite FTS5 BM25 + RRF 混合检索（中英文型号与语义同时高精度召回，兼容 `chunks` 与 `notes` 两层）
-- **存储瘦身与空间治理**：支持 `media_retention` 策略（`keep` / `compress_480p` / `audio_only`）与设置弹窗一键统计/压缩/清理受管原片
-- **开放模型接入**：支持任意 OpenAI 兼容云端 API、免密本地 Ollama（自动绕过系统代理）以及智谱 `ZHIPU_API_KEY` 向下兼容；支持在 Web「设置」弹窗中配置与测试连通性
-- **Web UI**：零构建 Vue 3 ESM 本地工作台（默认 `127.0.0.1:8765`），支持链接收录、拖拽上传、inbox 编目、流式多轮问答（按标签/勾选范围过滤）、视频/音频详情抽屉、秒级回看播放器（含 B站/YouTube 时间戳外链降级）、标题/标签/知识卡片编辑、设置配置与实时日志查看
-- **Obsidian 双向工作流与知识图谱导出**：支持手写批注保护区（`<!-- videokb:auto-start -->` / `<!-- videokb:auto-end -->`）、自定义 frontmatter 保留、改标题安全迁移、SHA-256 增量跳过、三档时间戳链接模式（`external` / `local` / `plain`）、基于归一化均值向量的 `## 相关视频` `[[双链]]`，以及 `_VideoKB_Index.md` 总目录与 `Tags/*.md` 标签 MOC
-- **原生 MCP Server（`[mcp]` 可选依赖）**：通过 `videokb mcp` 或 `videokb-mcp` 将本地视频知识库直接暴露给 Claude Code / Cursor / Claude Desktop 等 AI 客户端（支持 `stdio` 与 `streamable-http`）
-- **评测工具**：`eval/` 下提供消融跑批脚本与标注界面（`/static/annotate.html`）
+[![Release](https://img.shields.io/badge/release-v1.0.0-2563EB.svg)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-10B981.svg)](LICENSE)
+[![Python 3.11–3.13](https://img.shields.io/badge/python-3.11%E2%80%933.13-3776AB.svg)](pyproject.toml)
+[![Zero PyTorch](https://img.shields.io/badge/runtime-Zero%20PyTorch%20%2F%20ONNX-0EA5E9.svg)](pyproject.toml)
+[![Local-First](https://img.shields.io/badge/privacy-Local--First%20%26%20Zero--Key-171B2D.svg)](#3-step-quick-start)
+[![MCP Ready](https://img.shields.io/badge/MCP-stdio%20%26%20HTTP-8B5CF6.svg)](#native-mcp-server)
 
-## 快速开始
+> **Interactive Online Demo (Zero Install):**
+> Try the self-contained Vue 3 workbench directly on GitHub Pages: **[https://danmo661.github.io/videokb/](https://danmo661.github.io/videokb/)** (source: [`docs/index.html`](docs/index.html)).
+> Includes 6 preloaded programming/AI tutorials, cited search & drawer seeking, MCP JSON-RPC dialogue simulator, and Obsidian Markdown + MOC live preview.
 
-要求 Python `>=3.11,<3.14`（推荐用 `uv` 管理虚拟环境）。
+---
 
-### Windows (PowerShell)
+## Why VideoKB?
+
+Most video tools either summarize one video at a time without cross-library recall, lock your data in a cloud silo, or require gigabytes of PyTorch and external vector databases. VideoKB is built to be **lightweight, verifiable, and local-first**:
+
+| Capability | VideoKB (`v1.0.0`) | Single-Video Browser Extensions | Heavy Video-RAG Demos | Cloud NotebookLM |
+| :--- | :--- | :--- | :--- | :--- |
+| **Cross-Video 2-Tier Retrieval** | Knowledge Cards first + Chunk timestamps (`[title mm:ss]`) | Single-video summary only | Chunk-level only | Cloud library (no local SQL) |
+| **Speech + Screen OCR Evidence** | Subtitle-first / Whisper + segmented keyframes + dHash + RapidOCR/VLM | Transcript only | Heavy frame sampling | Transcript / limited visual |
+| **Storage & Vector Engine** | Single-file SQLite (`FTS5` + in-memory NumPy matrix cache) | Ephemeral / SaaS | Qdrant / Milvus / Chroma | Cloud proprietary |
+| **Local Footprint (Core)** | **Zero PyTorch** (~267.8 MB fresh core via ONNX `fastembed`, >90% smaller than legacy 4.9 GB PyTorch env) | Browser extension | Multi-GB PyTorch + CUDA | N/A (cloud only) |
+| **Native MCP Server** | Built-in (`stdio` & `streamable-http`, 5 Tools + 1 Resource) | None | Usually absent | None |
+| **Obsidian Two-Way Sync** | Protected annotation zone, 3 link modes, `#work=` backlinks, MOCs | One-shot Markdown copy | None | Manual copy-paste |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    In["URLs / Drag-Drop / inbox/<br/>(Video & Audio)"] --> Sub["Subtitle-First (VTT/SRT/json3)<br/>or Optional Whisper ASR"]
+    In --> KF["Segmented Keyframes + dHash Dedup<br/>+ RapidOCR Pre-Filter / VLM"]
+    Sub --> Chunk["Evidence-Enriched Chunking<br/>(ASR + OCR + Visual + Timestamp)"]
+    KF --> Chunk
+    Chunk --> Store["SQLite (videokb.db)<br/>FTS5 BM25 + 512d ONNX Matrix"]
+    Store --> Web["Web Workbench (:8765)<br/>SSE QA + Second-Level Seek Drawer"]
+    Store --> Obs["Obsidian Vault<br/>Protected Zone + MOC + Wikilinks"]
+    Store --> MCP["Native MCP Server<br/>Claude Code / Cursor / Desktop"]
+```
+
+---
+
+## 3-Step Quick Start
+
+Requirements: **Python `>=3.11,<3.14`** (core dependencies run with **Zero PyTorch**).
+
+### Step 1: Install
+
+<details open>
+<summary><b>Windows (PowerShell 5.1+ / One-Click Installer)</b></summary>
 
 ```powershell
-# 1. 创建虚拟环境并安装核心包（纯本地向量检索，不含 PyTorch）
-uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe -e .
-# 如需本机语音转写 / 本地 OCR 预筛 / 原生 MCP 服务，按需安装可选依赖：
-# uv pip install --python .venv\Scripts\python.exe -e ".[whisper,ocr,mcp]"
+# Interactive installer: detects uv (or Python 3.11-3.13), creates .venv, enables HF_ENDPOINT mirror by default
+powershell -ExecutionPolicy Bypass -File .\install.ps1
 
-# 2. 可选配置（Zero-Key 模式可跳过此步）
-copy .env.example .env
+# Core-only (lightweight search + Web UI, no Whisper/OCR/MCP):
+# powershell -ExecutionPolicy Bypass -File .\install.ps1 -Extras core
 
-# 3. 启动 Web 服务（默认 127.0.0.1:8765）
-.venv\Scripts\videokb.exe serve
-
-# 4. 常用 CLI 命令
-.venv\Scripts\videokb.exe --version
-.venv\Scripts\videokb.exe add <文件或目录或URL>
-.venv\Scripts\videokb.exe process <work_id>
-.venv\Scripts\videokb.exe ask "问题"
-.venv\Scripts\videokb.exe search "检索词"
-.venv\Scripts\videokb.exe export --out <输出目录> --link-mode external
-.venv\Scripts\videokb.exe mcp --transport stdio
-.venv\Scripts\videokb.exe status
+# Disable HF mirror (use official huggingface.co):
+# powershell -ExecutionPolicy Bypass -File .\install.ps1 -NoMirror
 ```
 
-### Linux / macOS
+Or manually with [`uv`](https://docs.astral.sh/uv/):
+
+```powershell
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe -e ".[whisper,ocr,mcp]"
+```
+
+</details>
+
+<details>
+<summary><b>Linux / macOS (uv)</b></summary>
 
 ```bash
-# 1. 创建虚拟环境并安装（或使用 python -m venv .venv && .venv/bin/pip install -e .）
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e .
-# 可选语音转写 / 本地 OCR / MCP 服务：uv pip install --python .venv/bin/python -e ".[whisper,ocr,mcp]"
-
-# 2. 可选配置（Zero-Key 模式可跳过此步）
-cp .env.example .env
-
-# 3. 启动 Web 服务
-.venv/bin/videokb serve
-
-# 4. 常用 CLI 命令
-.venv/bin/videokb --version
-.venv/bin/videokb add <文件或目录或URL>
-.venv/bin/videokb process <work_id>
-.venv/bin/videokb ask "问题"
-.venv/bin/videokb search "检索词"
-.venv/bin/videokb export --out <输出目录> --link-mode external
-.venv/bin/videokb mcp --transport stdio
-.venv/bin/videokb status
+# Optional extras (speech transcription, local OCR pre-filtering, native MCP):
+# uv pip install --python .venv/bin/python -e ".[whisper,ocr,mcp]"
 ```
 
-## 原生 MCP Server 接入（Claude Code / Cursor / Claude Desktop）
+</details>
 
-先安装可选 `[mcp]` 依赖：
+<details>
+<summary><b>Docker Compose (Slim Zero-PyTorch Image)</b></summary>
 
 ```bash
-uv pip install -e ".[mcp]"
+# Requires Docker Compose >= v2.24.0 (uses env_file.required: false)
+# Copies no PyTorch; mounts ./data and ./inbox and reads optional .env
+docker compose up -d --build
+# Web UI: http://127.0.0.1:8765
 ```
 
-提供 5 个工具与 1 个只读资源：
-- **Tools**：`search_video_knowledge`（主推，毫秒级混合检索）、`ask_videokb`、`list_videos`、`get_video_detail`、`ingest_video`
-- **Resource**：`videokb://library/overview`（知识库统计、热门标签、最近入库视频）
+</details>
 
-在 Claude Code、Cursor（`.cursor/mcp.json`）或 Claude Desktop（`claude_desktop_config.json`）中添加以下 `mcpServers` 配置（Windows 示例，macOS/Linux 将 `python.exe` 替换为 `.venv/bin/python`）：
+### Step 2: Configure (Optional — Zero-Key Works Out of the Box)
+
+VideoKB works immediately in **Zero-Key pure-local mode** (local ONNX embeddings + SQLite FTS5 hybrid search + readable source snippets). To enable LLM summarization, knowledge cards, and synthesized streaming answers, either open **Settings** in the Web UI or copy [`.env.example`](.env.example) to `.env`:
+
+- **Any OpenAI-compatible API**: set `TEXT_BASE_URL`, `TEXT_API_KEY`, `TEXT_MODEL` (and optional `VISION_*`)
+- **Passwordless Local Ollama**: set `TEXT_BASE_URL=http://localhost:11434/v1` and `TEXT_MODEL=qwen2.5:7b` (loopback URLs bypass system proxies automatically)
+- **Zhipu Compatibility**: setting `ZHIPU_API_KEY` automatically maps to Zhipu OpenAI-compatible defaults when `TEXT_*`/`VISION_*` are unset
+
+### Step 3: Launch
+
+```powershell
+# Windows launcher (checks .venv and opens http://127.0.0.1:8765):
+.\启动知识库.bat
+
+# Or via CLI on Windows / Linux / macOS:
+.venv\Scripts\videokb.exe serve        # Windows
+.venv/bin/videokb serve                # Linux / macOS
+```
+
+---
+
+## Native MCP Server
+
+Install the optional `[mcp]` extra (`uv pip install -e ".[mcp]"`). VideoKB implements MCP over stdout-clean **`stdio`** (JSON-RPC 2.0) and **`streamable-http`** (`http://127.0.0.1:8766/mcp`).
+
+### Tools & Resource
+
+| Kind | Name | Purpose |
+| :--- | :--- | :--- |
+| Tool | `search_video_knowledge` | Primary millisecond-level hybrid search (`cards` + `hits`, supports `tags`, `work_ids`, `include_cards`) |
+| Tool | `ask_videokb` | Retrieval-augmented QA (supports Zero-Key local mode and configured LLMs) |
+| Tool | `list_videos` | Browse/filter library works by `query`, `tag`, or `status` with full tag counts |
+| Tool | `get_video_detail` | Fetch metadata, summary, all knowledge cards, and optional timestamped transcript |
+| Tool | `ingest_video` | Register URL or local media (`process_now=True` or enqueue to running local server) |
+| Resource | `videokb://library/overview` | Library JSON overview (counts, top tags, recent videos) |
+
+### Client Configuration (Claude Desktop / Claude Code / Cursor)
+
+Add to `claude_desktop_config.json`, `.cursor/mcp.json`, or Claude Code MCP settings (replace `/path/to/videokb` with your repository path; on Windows use `.venv/Scripts/python.exe`):
 
 ```json
 {
   "mcpServers": {
     "videokb": {
-      "command": "<项目路径>/.venv/Scripts/python.exe",
+      "command": "/path/to/videokb/.venv/bin/python",
       "args": ["-m", "videokb", "mcp", "--transport", "stdio"],
       "env": {
-        "VIDEOKB_DATA_DIR": "<项目路径>/data"
+        "VIDEOKB_DATA_DIR": "/path/to/videokb/data"
       }
     }
   }
 }
 ```
 
-如需以 HTTP 服务形式暴露（默认 `http://127.0.0.1:8766/mcp`）：
+For remote/shared HTTP transport:
 
 ```bash
-.venv/bin/videokb mcp --transport streamable-http --host 127.0.0.1 --port 8766
-# 或直接使用入口脚本：videokb-mcp --transport streamable-http --port 8766
+videokb mcp --transport streamable-http --host 127.0.0.1 --port 8766
+# Or standalone entrypoint: videokb-mcp --transport streamable-http --port 8766
 ```
 
-## Obsidian 深度双向导出
+---
 
-- **手写批注保护区**：自动生成内容由 `<!-- videokb:auto-start -->` 与 `<!-- videokb:auto-end -->` 包裹；再次导出仅更新 frontmatter 系统键与保护区内正文，完整保留保护区外的手写批注、`[[双链]]` 及自定义 frontmatter 属性（如 `aliases`、`cssclasses`）；视频改名换目录时先迁移手写区再清理旧目录。
-- **增量跳过**：基于标题、摘要、标签、卡片、分块、关键帧、相关视频与链接模式计算 SHA-256 `videokb_hash`，未变更条目自动跳过。
-- **三档时间戳链接模式**（`--link-mode` / `--local-base-url` / Web 导出弹窗）：
-  - `external`（默认）：B站/YouTube 输出精确时间戳跳转外链，无外链优雅回退 `**[mm:ss]**`
-  - `local`：生成 `http://127.0.0.1:8765/#work=<id>&t=<sec>`（可用 `--local-base-url` 自定义端口/地址），在 Obsidian 中点击可直接打开本地 Web 工作台抽屉并定位播放
-  - `plain`：纯文本 `**[mm:ss]**`
-- **知识图谱化**：全库导出默认生成 `_VideoKB_Index.md` 总目录、`Tags/<tag>.md` 标签 MOC（通过 `.videokb_export_state.json` 安全清理过期标签页，不碰用户自建文件），并为每篇笔记计算向量余弦相似度生成 `## 相关视频` `[[slug|title]]` 双链。
+## Obsidian Two-Way Knowledge Graph
 
-## 目录结构
+Export your library via the Web **Export Obsidian** modal or `videokb export`:
 
+- **Protected User Annotation Zone**: Machine-generated content is fenced by `<!-- videokb:auto-start -->` and `<!-- videokb:auto-end -->`. Re-exporting updates only system frontmatter keys and the fenced body while preserving handwritten notes, custom frontmatter properties (e.g., `aliases`, `cssclasses`), and pre-marker content — even across video renames.
+- **Deterministic Incremental Skip**: Computes a SHA-256 `videokb_hash` over title, summary, cards, chunks, keyframes, related links, and link mode; unchanged notes are skipped untouched.
+- **3 Timestamp Link Modes (`--link-mode`)**:
+  - `external` (default): Deep links directly to Bilibili (`?t=sec`) or YouTube (`&t=secs`), gracefully falling back to `**[mm:ss]**` for local files.
+  - `local`: Emits `http://127.0.0.1:8765/#work=<id>&t=<sec>` (customizable via `--local-base-url`). Clicking in Obsidian opens the local Web drawer directly at that second.
+  - `plain`: Plain `**[mm:ss]**` markers.
+- **Knowledge Graph MOCs & Similarity Wikilinks**: Generates `_VideoKB_Index.md`, `Tags/<tag>.md` MOCs (tracking VideoKB-owned files in `.videokb_export_state.json` so user-created tag pages are never deleted), and `## 相关视频` `[[slug|title]]` links using L2-normalized mean-vector cosine similarity.
+
+---
+
+## CLI Reference
+
+| Command | Description |
+| :--- | :--- |
+| `videokb --version` | Print installed VideoKB version (`1.0.0`) |
+| `videokb serve [--host 127.0.0.1] [--port 8765] [--no-browser]` | Start local FastAPI + Vue 3 workbench (`videokb-server` alias) |
+| `videokb add <target> [--title TITLE] [--strategy full\|asr\|asr+ocr\|asr+visual\|asr+ts\|uniform]` | Ingest and process a local media file, directory, or URL |
+| `videokb process <work_id> [--strategy ...]` | Process or resume an imported work (including `error` recovery) |
+| `videokb search "<query>" [--top-k 8] [--no-vector] [--no-lexical]` | Pure hybrid retrieval without LLM generation |
+| `videokb ask "<question>" [--top-k 6] [--no-vector] [--no-lexical]` | Retrieval-augmented QA with cited timestamps |
+| `videokb export [--out DIR] [--work-id ID] [--link-mode external\|local\|plain] [--local-base-url URL] [--no-incremental] [--no-moc]` | Two-way incremental export to an Obsidian vault |
+| `videokb mcp [--transport stdio\|streamable-http] [--host 127.0.0.1] [--port 8766]` | Start native MCP server (`videokb-mcp` alias) |
+| `videokb status` | Print library summary (`works`, `chunks`, `keyframes`) |
+
+---
+
+## Benchmarks & Research
+
+<details>
+<summary><b>Verified Footprint, Retrieval Latency & Pilot Ablation Results (Measured on Local Copy)</b></summary>
+
+All numbers below were measured on Python 3.12 (Windows x64) with `torch` uninstalled (`torch` = `False`).
+
+### 1. Dependency & Storage Footprint
+
+| Component | Measured Footprint | Notes |
+| :--- | :--- | :--- |
+| **Core dependencies** (46 packages, 2026-12-30 fresh wheel resolution) | **~267.8 MB** | Includes `imageio-ffmpeg` bundled FFmpeg binary, `onnxruntime`, `numpy`, `fastembed`, `fastapi`, `yt-dlp`, `pillow` (0 PyTorch; >90% smaller than legacy 4.9 GB PyTorch env) |
+| **+ `[mcp]` extra** (14 packages) | **+18.9 MB** | Official `mcp` SDK for `stdio` & `streamable-http` |
+| **+ `[ocr]` extra** (6 packages) | **+147.8 MB** | `rapidocr-onnxruntime` + `opencv-python` for local frame pre-filtering |
+| **Embedding model cache** | **90.8 MB** | `BAAI/bge-small-zh-v1.5` 512-dim ONNX model (`data/models/`) |
+| **Full dev `.venv`** (`core + [ocr,mcp,dev]`) | **488.2 MB** | Zero PyTorch installed |
+| **SQLite library (`videokb.db`)** | **4.64 MB** | 37 completed works, 628 chunks, 276 cards, 1,186 keyframes, 7,655 segments |
+
+### 2. Hybrid Retrieval Latency (`BAAI/bge-small-zh-v1.5` + NumPy Matrix + SQLite FTS5 + RRF)
+
+| Benchmark Workload | Warm Median | Mean | Scope |
+| :--- | :--- | :--- | :--- |
+| **37 works / 628 chunks** (`retrieve.search()`, end-to-end incl. query embed) | **18.86 ms** | 18.97 ms | 10 multi-topic queries x 2 passes on read-only DB copy |
+| **37 works / 276 cards** (`retrieve.search_notes()`, end-to-end incl. query embed) | **7.22 ms** | 7.26 ms | 10 multi-topic queries x 2 passes on read-only DB copy |
+| **2,000 synthetic chunks** (`retrieve.search()`, end-to-end incl. query embed) | **7.99 ms** | 8.27 ms | 512-dim vectors, single-work synthetic DB |
+| **2,000 synthetic chunks** (NumPy matrix + FTS5 core, excl. query embed) | **4.15 ms** | 4.13 ms | Query `embed()` alone: 2.77 ms median |
+
+### 3. Evidence-Enriched Chunking Pilot Ablation (`eval/run_eval.py`)
+
+> **Methodology Scope Notice**: Measured via `python eval/run_eval.py --strategies full,asr,asr+ocr,asr+visual,asr+ts,uniform --include-pilot --force-rebuild` against an isolated copy of the 37-work / 628-chunk library using the **7-query pilot development set** (`5` positive `single` queries + `2` out-of-corpus `ooc` queries, `source="pilot"`). This is a small smoke/development ablation set rather than a large-scale benchmark; standard MRR counts misses as `0`.
+
+| Configuration | Chunks | `MRR(span)` | `S@1(span)` | `S@5(span)` | `S@5(work)` | `goldCov@10` | `Pos Top` / `OOC Top` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`full+both`** (`asr+ocr+visual+ts` + hybrid) | **628** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | 0.9081 / 0.5287 |
+| `full+vector` (vector only) | 628 | 0.600 | 0.600 | 0.600 | 0.600 | 0.600 | 0.5838 / 0.4648 |
+| `full+lexical` (FTS5 BM25 only) | 628 | 0.900 | 0.800 | 1.000 | 1.000 | 1.000 | 1.1050 / 0.6726 |
+| `asr+ocr+both` | 628 | 0.840 | 0.800 | 1.000 | 1.000 | 1.000 | 0.8706 / 0.5438 |
+| `asr+visual+both` | 628 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0.9422 / 0.5407 |
+| `asr+both` | 627 | 0.800 | 0.800 | 0.800 | 0.800 | 0.800 | 0.9064 / 0.5517 |
+| `asr+ts+both` | 627 | 0.800 | 0.800 | 0.800 | 0.800 | 0.800 | 0.9051 / 0.5422 |
+| `uniform+both` (fixed 30s baseline) | 587 | 0.800 | 0.800 | 0.800 | 0.800 | 0.800 | 0.9072 / 0.5564 |
+
+</details>
+
+---
+
+## Project Layout
+
+```text
+videokb/        Core package (ingest, subtitles, ffmpeg, ocr, vision, chunking, embedder, fts, retrieve, export_obsidian, mcp_server, server, static/)
+docs/           Self-contained GitHub Pages static demo (docs/index.html + docs/assets/)
+eval/           Evaluation ablation runner (run_eval.py) & Bilibili corpus harvester (harvest_bilibili.py)
+tests/          Isolated pytest suite (runs in tmp_path without modifying data/ or inbox/)
+install.ps1     Windows PowerShell 5.1+ installer (-Extras, -NoMirror)
+Dockerfile      Slim zero-PyTorch container image (port 8765)
 ```
-videokb/        核心包：导入管线 / 分块 / ONNX 嵌入 / 检索 / 服务 / Web UI
-eval/           论文评测工具：run_eval.py（消融跑批）、harvest_bilibili.py（B站语料采集）
-tests/          pytest 单元测试（使用 tmp_path 隔离）
-data/           本地运行数据（sources 源视频、videokb.db、模型缓存、settings.json，不入库）
-```
 
-- 检索方案核心为**证据增强分块（evidence-enriched chunking）**：把「拼入哪些证据」（ASR / OCR / 画面描述 / 时间戳）因子化为可测策略变量，兼顾语义召回与溯源精度
-- **两层检索**：知识卡片层（转写浓缩为带时间锚的要点卡）优先作答 + 片段级溯源引用，配合开场/结尾回声降权
-- `.env`、`data/` 与 `data/settings.json` 永不入库；支持 `VIDEOKB_DATA_DIR` 指定数据目录
+## Contributing & License
 
-## License
-
-MIT
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, lint/test commands, and security guidelines.
+Released under the [MIT License](LICENSE).

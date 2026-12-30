@@ -1,7 +1,7 @@
-# VideoKB 视频知识库
+# VideoKB 视频知识库（v1.0.0）
 
 把视频（口播/教程类）转成可检索、可溯源的本地知识库。双目标：
-1. **工具**：个人日常使用（导入 → 处理 → 检索问答 → Obsidian 导出）
+1. **工具**：个人日常使用（导入 → 处理 → 检索问答 → Obsidian 双向同步 / MCP 接入）
 2. **论文试验台**：为「证据增强分块（evidence-enriched chunking）」检索方法实验提供数据与基线（目标 Applied Intelligence）
 
 参考思路：TokBrain 类视频知识库项目（数据模型骨架思路参考，不涉及其合规/配额层）。
@@ -51,7 +51,7 @@ cd <本仓库目录>
 
 ## 结构约定
 
-- `videokb/` 核心包源码；`eval/` 评测脚本（`run_eval.py`、`harvest_bilibili.py`）；`tests/` 单元测试；`data/` 运行产物（SQLite + 资产 + `settings.json`），**不进 git**
+- `videokb/` 核心包源码；`docs/` GitHub Pages 静态交互 Demo（`docs/index.html` + `docs/assets/`）；`eval/` 评测脚本（`run_eval.py`、`harvest_bilibili.py`）；`tests/` 单元测试（含 `test_v10_release.py` 发布门禁）；`.github/workflows/ci.yml` CI；`Dockerfile` / `docker-compose.yml`；`install.ps1` Windows 引导安装；`data/` 运行产物（SQLite + 资产 + `settings.json`），**不进 git**
 - 模块划分：`transcribe`（ASR）/ `subtitles`（平台字幕解析与优先拉取）/ `ffmpeg`（分段抽帧、dHash 去重与 480p 转码）/ `ocr`（可选本地 RapidOCR ONNX 预筛）/ `vision`（`hybrid`/`local_ocr`/`vlm_all` 视觉理解）/ `chunking`（分块）/ `embedder`（向量化）/ `summarize`（总结）/ `notes`（知识卡片）/ `fts`（中英轻量分词与 FTS5 安全查询）/ `retrieve`（内存矩阵 + FTS5 BM25 + RRF 混合检索与流式问答）/ `llm`（OpenAI 兼容纯 `httpx` 客户端，含 `chat_stream`）/ `media_links`（B站/YouTube 时间戳外链与本地媒体校验）/ `pipeline`（单优先级队列与 SSE 进度广播）/ `export_obsidian`（增量安全导出、保护区、MOC 与相关视频双链）/ `mcp_server`（原生 MCP Server，`stdio` 零 stdout 污染与 `streamable-http`）
 - 配置三层优先级：环境变量 > `data/settings.json` > 默认值（向下兼容 `ZHIPU_API_KEY`），密钥永不打印进日志、永不回传明文。
 - 数据目录解析：`VIDEOKB_DATA_DIR` > 源码/editable 模式 `PACKAGE_ROOT/data` > wheel 安装模式 `Path.cwd()/data`。

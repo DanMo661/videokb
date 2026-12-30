@@ -1,0 +1,15 @@
+services:
+  videokb:
+    build: .
+    container_name: videokb
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./data:/app/data
+      - ./inbox:/app/inbox
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      VIDEOKB_DATA_DIR: /app/data
+    restart: unless-stopped

@@ -765,7 +765,7 @@ def _find_real_node() -> str | None:
         if candidate.is_file():
             return str(candidate)
     found = shutil.which("node")
-    if found and found.lower().endswith(".exe"):
+    if found and (os.name != "nt" or found.lower().endswith(".exe")):
         return found
     return None
 

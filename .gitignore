@@ -8,6 +8,8 @@ __pycache__/
 .pytest_cache/
 pytest-of-*/
 .ruff_cache/
+dist/
+build/
 
 # 开发碎屑
 ask.json
