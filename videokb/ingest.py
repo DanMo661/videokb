@@ -117,19 +117,22 @@ def is_valid_http_url(url: str) -> bool:
     return port is None or port > 0
 
 
-def add(target: str, title: str = "") -> list[int]:
+def add(target: str, title: str = "", log=None) -> list[int]:
     """Register a file / directory / URL (video or audio). Returns new work ids (skips dups)."""
     with closing(connect()) as conn:
         ids: list[int] = []
-        if target.startswith(("http://", "https://")):
-            if not is_valid_http_url(target):
+        raw_target = target.strip()
+        if raw_target.lower().startswith(("http://", "https://")):
+            scheme, sep, rest = raw_target.partition("://")
+            norm_url = f"{scheme.lower()}{sep}{rest}"
+            if not is_valid_http_url(norm_url):
                 raise ValueError(f"无效视频链接: {target}")
-            if conn.execute("SELECT 1 FROM works WHERE source_ref=?", (target,)).fetchone():
+            if conn.execute("SELECT 1 FROM works WHERE source_ref=?", (norm_url,)).fetchone():
                 return []
-            name = title or Path(httpx.URL(target).path).name or "video"
+            name = title or Path(httpx.URL(norm_url).path).name or "video"
             conn.execute(
                 "INSERT INTO works (source_type, source_ref, title) VALUES ('url',?,?)",
-                (target, name),
+                (norm_url, name),
             )
             ids.append(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
         else:
@@ -142,7 +145,11 @@ def add(target: str, title: str = "") -> list[int]:
                 if conn.execute("SELECT 1 FROM works WHERE source_ref=?", (str(f),)).fetchone():
                     continue
                 if _dup_by_fingerprint(conn, f):
-                    print(f"跳过疑似重复（时长/大小与已入库条目一致）: {f.name}")
+                    msg = f"跳过疑似重复（时长/大小与已入库条目一致）: {f.name}"
+                    if log is not None:
+                        log(msg)
+                    else:
+                        logger.info(msg)
                     continue
                 conn.execute(
                     "INSERT INTO works (source_type, source_ref, file_path, size_bytes, title) "

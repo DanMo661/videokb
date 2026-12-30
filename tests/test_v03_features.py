@@ -839,6 +839,9 @@ def test_static_frontend_bundle_integrity(tmp_path):
     assert "retryLocalPlayback" in app_text
     assert "drawerReqSeq" in app_text
     assert "large-v3-turbo" in app_text
+    assert "openExportModal" in index_text
+    assert "parseHashTarget" in app_text
+    assert "prompt(" not in app_text
     assert "/static/app.js" in index_text
     assert "/static/styles.css" in index_text
     assert "/static/vue.esm-browser.prod.js" in app_text
@@ -872,6 +875,7 @@ import {{
   buildExternalUrl,
   matchCandidateWork,
   parseAnswerSegments,
+  parseHashTarget,
   selectPairedHistory,
 }} from {json.dumps(testable_app.resolve().as_uri())};
 
@@ -988,6 +992,30 @@ assert.deepEqual(hist, [
   {{ role: 'user', content: '成功提问1' }},
   {{ role: 'assistant', content: '成功回答1' }},
 ]);
+
+// 5) parseHashTarget (#work=<id>&t=<sec>) strict parsing & XSS/negative filtering
+assert.deepEqual(parseHashTarget('#work=12&t=85'), {{ workId: 12, t_s: 85 }});
+assert.deepEqual(parseHashTarget('#work=12&t=85.5'), {{ workId: 12, t_s: 85.5 }});
+assert.deepEqual(parseHashTarget('#work=12'), {{ workId: 12, t_s: 0 }});
+assert.deepEqual(parseHashTarget('#t=42&work=7'), {{ workId: 7, t_s: 42 }});
+for (const badHash of [
+  '',
+  '#sec-ask',
+  '#work=0&t=10',
+  '#work=-5&t=10',
+  '#work=12&t=-5',
+  '#work=12&t=NaN',
+  '#work=12&t=Infinity',
+  '#work=12&t=1e500',
+  '#work=12abc&t=10',
+  '#work=12&t=10;alert(1)',
+  '#work=12<script>alert(1)</script>',
+  '#work=<img/onerror=alert(1)>',
+  '#work=1&work=2&t=3',
+  '#work=1&t=3&t=4',
+]) {{
+  assert.equal(parseHashTarget(badHash), null, `Expected null for ${{badHash}}`);
+}}
 console.log('NODE_APP_CHECKS_OK');
 """,
             encoding="utf-8",

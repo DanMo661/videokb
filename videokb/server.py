@@ -227,6 +227,10 @@ class AskBody(BaseModel):
 
 class ExportBody(BaseModel):
     out: str = ""
+    link_mode: str = "external"
+    incremental: bool = True
+    generate_moc: bool = True
+    local_base_url: str = "http://127.0.0.1:8765"
 
 
 class SearchBody(BaseModel):
@@ -563,18 +567,48 @@ def api_delete(work_id: int):
 
 @app.post("/api/export")
 def api_export(body: ExportBody):
-    from .export_obsidian import export_all
+    from .export_obsidian import VALID_LINK_MODES, export_vault, validate_local_base_url
+    link_mode = (body.link_mode or "external").strip()
+    if link_mode not in VALID_LINK_MODES:
+        return JSONResponse(
+            {"ok": False, "message": f"link_mode 必须是 {', '.join(VALID_LINK_MODES)} 之一"},
+            status_code=400,
+        )
+    raw_base = body.local_base_url
+    if raw_base == "" and link_mode != "local":
+        local_base = "http://127.0.0.1:8765"
+    else:
+        try:
+            local_base = validate_local_base_url(raw_base)
+        except ValueError as exc:
+            return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
     out_dir = (
         (body.out or "").strip()
         or config.load_settings()["export_dir"]
         or str(config.get_path("EXPORT_DIR"))
     )
     try:
-        notes = export_all(out_dir)
+        res = export_vault(
+            out_dir,
+            link_mode=link_mode,
+            incremental=body.incremental,
+            generate_moc=body.generate_moc,
+            local_base_url=local_base,
+        )
     except (OSError, RuntimeError, ValueError) as exc:
         return JSONResponse({"ok": False, "message": f"导出失败: {exc}"}, status_code=400)
-    logger.info("导出 %d 个笔记 -> %s", len(notes), out_dir)
-    return {"ok": True, "count": len(notes)}
+    logger.info(
+        "导出 Obsidian: 新增/更新 %d，跳过 %d，MOC %d -> %s",
+        res["written"], res["skipped"], len(res["moc_files"]), res["out_dir"],
+    )
+    return {
+        "ok": True,
+        "count": res["total"],
+        "written": res["written"],
+        "skipped": res["skipped"],
+        "moc_count": len(res["moc_files"]),
+        "out": res["out_dir"],
+    }
 
 
 def _validate_asset_filename(filename: str) -> bool:

@@ -80,7 +80,7 @@ def _make_synthetic_audio(out_path: Path, duration_s: int = 4) -> Path:
 
 
 def test_v04_config_extensions_and_validation(monkeypatch):
-    assert __version__ == "0.4.0"
+    assert tuple(int(p) for p in __version__.split(".")[:3]) >= (0, 4, 0)
     cfg = config.load_settings()
     assert cfg["vision_mode"] == "hybrid"
     assert cfg["subtitle_first"] == "true"

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -27,7 +28,7 @@ def setup_logging(level: int = logging.INFO) -> str:
                              backupCount=3, encoding="utf-8")
     fh.setFormatter(logging.Formatter(_FORMAT))
     root.addHandler(fh)
-    ch = logging.StreamHandler()
+    ch = logging.StreamHandler(sys.stderr)
     ch.setFormatter(logging.Formatter("%(message)s"))
     root.addHandler(ch)
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)

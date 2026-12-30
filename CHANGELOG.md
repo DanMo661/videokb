@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.0 (2026-12-30)
+
+### Highlights
+- **Native MCP Server (`videokb mcp` / `videokb-mcp`)**: Added optional `[mcp]` extra (`mcp>=1.0`) and `videokb/mcp_server.py` supporting both `stdio` (strictly stdout-clean JSON-RPC 2.0) and `streamable-http` (`--host 127.0.0.1 --port 8766`) transports, exposing 5 structured tools (`search_video_knowledge`, `ask_videokb`, `list_videos`, `get_video_detail`, `ingest_video`) and 1 resource (`videokb://library/overview`). Core-only installs exit cleanly (`exit 1`) with an explicit install hint when MCP commands are invoked without `[mcp]`.
+- **Obsidian Two-Way Workflow & Knowledge Graph MOCs**: Upgraded `videokb/export_obsidian.py` (`export_vault` + backward-compatible `export_all`) with protected user annotation zones (`<!-- videokb:auto-start -->` / `<!-- videokb:auto-end -->`), custom frontmatter key preservation, safe slug-rename migration, deterministic SHA-256 `videokb_hash` incremental skipping, 3 timestamp link modes (`external` / `local` / `plain`), normalized mean-vector cosine similarity `## 相关视频` `[[slug|title]]` wikilinks, `_VideoKB_Index.md` total index, and `Tags/<safe_tag>.md` MOCs with `.videokb_export_state.json` safe stale cleanup.
+- **Web Workbench Two-Way Deep Linking & Export Modal**: Added `#work=<id>&t=<sec>` URL hash direct drawer + timestamp seek playback (`parseHashTarget` on mount & `hashchange`) to receive Obsidian `local` backlinks, and replaced `window.prompt()` with an interactive Obsidian Export modal displaying `written` / `skipped` / `moc_count` results (`POST /api/export` & `videokb export` new flags).
+
 ## v0.4.0 (2026-12-29)
 
 ### Highlights

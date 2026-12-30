@@ -321,10 +321,39 @@ function selectPairedHistory(messages, maxMessages = 6) {
   return valid.slice(-maxMessages);
 }
 
+function parseHashTarget(hashStr) {
+  const raw = String(hashStr || '').trim();
+  if (!raw) return null;
+  const query = raw.startsWith('#') ? raw.slice(1) : raw;
+  if (!query || !query.includes('work=')) return null;
+  let params;
+  try {
+    params = new URLSearchParams(query);
+  } catch {
+    return null;
+  }
+  const workVals = params.getAll('work');
+  if (workVals.length !== 1 || !/^[1-9]\d*$/.test(workVals[0])) return null;
+  const workId = Number(workVals[0]);
+  if (!Number.isSafeInteger(workId) || workId <= 0) return null;
+
+  const tVals = params.getAll('t');
+  if (tVals.length > 1) return null;
+  let t_s = 0;
+  if (tVals.length === 1 && tVals[0] !== '') {
+    if (!/^\d+(?:\.\d+)?$/.test(tVals[0])) return null;
+    const parsedT = Number(tVals[0]);
+    if (!Number.isFinite(parsedT) || parsedT < 0) return null;
+    t_s = parsedT;
+  }
+  return { workId, t_s };
+}
+
 export {
   buildExternalUrl,
   matchCandidateWork,
   parseAnswerSegments,
+  parseHashTarget,
   parseTimeStr,
   selectPairedHistory,
 };
@@ -838,22 +867,73 @@ if (typeof document !== 'undefined') {
         refreshWorks();
       }
 
-      async function exportObsidian() {
-        const def = localStorage.getItem('vkExportDir') || defaultExportDir.value;
-        const out = prompt('导出到哪个文件夹？（Obsidian 库内目录）', def);
-        if (!out) return;
+      const exportOpen = ref(false);
+      const exportingObsidian = ref(false);
+      const exportResult = ref(null);
+      const exportForm = reactive({
+        out: '',
+        link_mode: 'external',
+        incremental: true,
+        generate_moc: true,
+      });
+
+      function openExportModal() {
+        exportForm.out = localStorage.getItem('vkExportDir') || defaultExportDir.value || '';
+        exportResult.value = null;
+        exportOpen.value = true;
+      }
+
+      function closeExportModal() {
+        exportOpen.value = false;
+      }
+
+      async function runExportObsidian() {
+        if (exportingObsidian.value) return;
+        const out = String(exportForm.out || '').trim();
+        if (!out) return toast('请先填写 Obsidian 导出目录');
         localStorage.setItem('vkExportDir', out);
-        toast('导出中…');
+        exportingObsidian.value = true;
+        exportResult.value = null;
         try {
+          const origin = window.location && /^https?:\/\//i.test(window.location.origin || '')
+            ? window.location.origin
+            : 'http://127.0.0.1:8765';
+          const payload = {
+            out,
+            link_mode: exportForm.link_mode,
+            incremental: Boolean(exportForm.incremental),
+            generate_moc: Boolean(exportForm.generate_moc),
+          };
+          if (exportForm.link_mode === 'local') {
+            payload.local_base_url = origin;
+          }
           const resp = await fetch('/api/export', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ out }),
+            body: JSON.stringify(payload),
           });
           const r = await resp.json();
-          toast(r.ok ? `已导出 ${r.count} 个笔记到 ${out}` : (r.message || '导出失败'));
+          if (resp.ok && r.ok) {
+            exportResult.value = {
+              ok: true,
+              written: r.written ?? r.count ?? 0,
+              skipped: r.skipped ?? 0,
+              moc_count: r.moc_count ?? 0,
+              count: r.count ?? 0,
+              out: r.out || out,
+            };
+            toast(`导出完成：新增/更新 ${exportResult.value.written} 篇、跳过未变更 ${exportResult.value.skipped} 篇、MOC ${exportResult.value.moc_count} 份`);
+          } else {
+            const msg = r.message || `导出失败 (${resp.status})`;
+            exportResult.value = { ok: false, message: msg };
+            toast(msg);
+          }
         } catch (e) {
-          toast('导出失败：' + e);
+          const msg = '导出失败：' + String(e);
+          exportResult.value = { ok: false, message: msg };
+          toast(msg);
+        } finally {
+          exportingObsidian.value = false;
         }
       }
 
@@ -1075,6 +1155,11 @@ if (typeof document !== 'undefined') {
           try { videoRef.value.pause(); } catch {}
         }
         drawerOpen.value = false;
+        if (window.location.hash && /^#work=\d+/i.test(window.location.hash)) {
+          try {
+            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+          } catch {}
+        }
       }
 
       function syncWorkSummaryInList(updatedWork) {
@@ -1457,11 +1542,20 @@ if (typeof document !== 'undefined') {
 
       function onGlobalKeydown(e) {
         if (e.key === 'Escape') {
-          if (settingsOpen.value) {
+          if (exportOpen.value) {
+            closeExportModal();
+          } else if (settingsOpen.value) {
             closeSettings();
           } else if (drawerOpen.value && !editingTitle.value) {
             closeDrawer();
           }
+        }
+      }
+
+      function applyHashNavigation() {
+        const target = parseHashTarget(window.location.hash);
+        if (target) {
+          openWorkDrawer(target.workId, target.t_s);
         }
       }
 
@@ -1503,10 +1597,12 @@ if (typeof document !== 'undefined') {
 
       onMounted(() => {
         document.addEventListener('keydown', onGlobalKeydown);
+        window.addEventListener('hashchange', applyHashNavigation);
         loadSettingsState();
         refreshWorks();
         pollLog();
         connectEvents();
+        applyHashNavigation();
         worksTimer = setInterval(() => {
           if (!sseConnected.value || queue.value.current != null) {
             refreshWorks();
@@ -1517,6 +1613,7 @@ if (typeof document !== 'undefined') {
 
       onUnmounted(() => {
         document.removeEventListener('keydown', onGlobalKeydown);
+        window.removeEventListener('hashchange', applyHashNavigation);
         clearInterval(worksTimer);
         clearInterval(logsTimer);
         clearTimeout(toastTimer);
@@ -1587,7 +1684,13 @@ if (typeof document !== 'undefined') {
         sendQuestion,
         retryWork,
         deleteWork,
-        exportObsidian,
+        exportOpen,
+        exportingObsidian,
+        exportResult,
+        exportForm,
+        openExportModal,
+        closeExportModal,
+        runExportObsidian,
         drawerOpen,
         drawerLoading,
         drawerError,

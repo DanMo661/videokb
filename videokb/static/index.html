@@ -373,7 +373,7 @@ tailwind.config = {
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-mutefg"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
             <h2 class="font-semibold tracking-tight">知识库</h2>
             <span class="text-xs text-mutefg">共 {{ filteredWorks.length }} / {{ works.length }} 件 · 点击标题打开详情抽屉</span>
-            <button type="button" @click="exportObsidian()"
+            <button type="button" @click="openExportModal()"
               class="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-line px-3 h-8 text-xs font-medium hover:bg-canvas active:translate-y-px transition-colors cursor-pointer">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
               导出 Obsidian</button>
@@ -999,6 +999,91 @@ tailwind.config = {
       <div class="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-line bg-card shrink-0">
         <button type="button" @click="closeSettings()" class="rounded-lg border border-line px-4 h-9 text-sm font-medium hover:bg-canvas active:translate-y-px cursor-pointer">取消</button>
         <button type="button" @click="saveSettingsForm()" class="rounded-lg bg-accent text-white px-4 h-9 text-sm font-medium hover:bg-blue-700 active:translate-y-px cursor-pointer">保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导出 Obsidian 弹窗 -->
+  <div v-if="exportOpen" @click.self="closeExportModal()"
+    class="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+    role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+    <div class="w-full max-w-lg rounded-2xl bg-card border border-line shadow-2xl overflow-hidden">
+      <div class="flex items-center gap-2 px-6 py-4 border-b border-line">
+        <h2 id="exportTitle" class="text-base font-semibold tracking-tight">导出 Obsidian 笔记库</h2>
+        <span class="text-xs text-mutefg">增量安全更新 · 保护手写批注</span>
+        <button type="button" @click="closeExportModal()" class="ml-auto rounded-lg px-2.5 h-8 text-xs text-mutefg hover:bg-canvas active:translate-y-px cursor-pointer">关闭</button>
+      </div>
+
+      <div class="px-6 py-4 space-y-4 text-xs">
+        <div>
+          <label class="block text-mutefg mb-1.5 font-medium" for="export_dir_input">导出目录（Obsidian Vault 目录路径）</label>
+          <input id="export_dir_input" v-model="exportForm.out" type="text"
+            placeholder="输入 Obsidian 库内目标文件夹路径"
+            @keydown.enter="!$event.isComposing && runExportObsidian()"
+            class="w-full rounded-lg border border-line bg-canvas/60 px-3 h-9 text-xs focus:border-accent">
+        </div>
+
+        <div>
+          <div class="text-mutefg mb-1.5 font-medium">时间戳链接模式</div>
+          <div class="grid gap-1.5">
+            <label class="flex items-start gap-2 rounded-lg border border-line px-3 py-2 cursor-pointer hover:bg-canvas/50"
+              :class="exportForm.link_mode === 'external' ? 'border-accent bg-accentsoft/30' : ''">
+              <input type="radio" v-model="exportForm.link_mode" value="external" class="mt-0.5 accent-[#2563EB]">
+              <div>
+                <div class="font-medium text-fg">外链跳转（默认）</div>
+                <div class="text-[11px] text-mutefg">B站 / YouTube 输出精确时间戳跳转链接，无外链回退纯文本</div>
+              </div>
+            </label>
+            <label class="flex items-start gap-2 rounded-lg border border-line px-3 py-2 cursor-pointer hover:bg-canvas/50"
+              :class="exportForm.link_mode === 'local' ? 'border-accent bg-accentsoft/30' : ''">
+              <input type="radio" v-model="exportForm.link_mode" value="local" class="mt-0.5 accent-[#2563EB]">
+              <div>
+                <div class="font-medium text-fg">本地回链</div>
+                <div class="text-[11px] text-mutefg">生成本地 Web 工作台 #work=id&amp;t=sec 链接，点击直接定位播放</div>
+              </div>
+            </label>
+            <label class="flex items-start gap-2 rounded-lg border border-line px-3 py-2 cursor-pointer hover:bg-canvas/50"
+              :class="exportForm.link_mode === 'plain' ? 'border-accent bg-accentsoft/30' : ''">
+              <input type="radio" v-model="exportForm.link_mode" value="plain" class="mt-0.5 accent-[#2563EB]">
+              <div>
+                <div class="font-medium text-fg">纯文本</div>
+                <div class="text-[11px] text-mutefg">仅输出 **[mm:ss]** 时间标记，不含超链接</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="space-y-2 rounded-xl border border-line bg-canvas/50 p-3">
+          <label class="flex items-start gap-2 cursor-pointer">
+            <input type="checkbox" v-model="exportForm.incremental" class="mt-0.5 accent-[#2563EB]">
+            <div>
+              <div class="font-medium text-fg">启用增量导出（跳过未变更笔记）</div>
+              <div class="text-[11px] text-mutefg">保留 &lt;!-- videokb:auto-start --&gt; 外的手写批注与自定义属性</div>
+            </div>
+          </label>
+          <label class="flex items-start gap-2 cursor-pointer">
+            <input type="checkbox" v-model="exportForm.generate_moc" class="mt-0.5 accent-[#2563EB]">
+            <div>
+              <div class="font-medium text-fg">生成知识图谱 MOC（总目录与标签页）</div>
+              <div class="text-[11px] text-mutefg">生成 _VideoKB_Index.md、Tags/*.md 及向量相似 [[双链]]</div>
+            </div>
+          </label>
+        </div>
+
+        <div v-if="exportResult" class="rounded-xl border px-3.5 py-2.5 leading-relaxed"
+          :class="exportResult.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-danger'">
+          <template v-if="exportResult.ok">
+            导出完成：新增/更新 <span class="font-mono font-semibold">{{ exportResult.written }}</span> 篇、跳过未变更 <span class="font-mono font-semibold">{{ exportResult.skipped }}</span> 篇、MOC <span class="font-mono font-semibold">{{ exportResult.moc_count }}</span> 份
+          </template>
+          <template v-else>{{ exportResult.message }}</template>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-line bg-card">
+        <button type="button" @click="closeExportModal()" class="rounded-lg border border-line px-4 h-9 text-sm font-medium hover:bg-canvas active:translate-y-px cursor-pointer">取消</button>
+        <button type="button" :disabled="exportingObsidian" @click="runExportObsidian()" class="rounded-lg bg-accent text-white px-4 h-9 text-sm font-medium hover:bg-blue-700 active:translate-y-px cursor-pointer disabled:opacity-50">
+          {{ exportingObsidian ? '导出中…' : '开始导出' }}
+        </button>
       </div>
     </div>
   </div>

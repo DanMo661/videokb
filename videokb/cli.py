@@ -57,17 +57,36 @@ def cmd_search_only(args) -> None:
 
 
 def cmd_export(args) -> None:
-    from .export_obsidian import export_all
+    from .export_obsidian import export_vault
     out_dir = args.out or config.load_settings()["export_dir"]
-    notes = export_all(out_dir, work_id=args.work_id)
-    print(f"导出 {len(notes)} 个笔记到 {out_dir}")
-    for n in notes:
+    res = export_vault(
+        out_dir,
+        work_id=args.work_id,
+        link_mode=args.link_mode,
+        incremental=not args.no_incremental,
+        generate_moc=not args.no_moc,
+        local_base_url=args.local_base_url,
+    )
+    print(
+        f"导出完成：新增/更新 {res['written']} 篇，跳过未变更 {res['skipped']} 篇，"
+        f"MOC {len(res['moc_files'])} 份 -> {res['out_dir']}"
+    )
+    for n in res["paths"]:
         print(f"  {n}")
 
 
 def cmd_serve(args) -> None:
     from . import server
     server.main(host=args.host, port=args.port, open_browser=not args.no_browser)
+
+
+def cmd_mcp(args) -> None:
+    from . import mcp_server
+    mcp_server.run_mcp_server(
+        transport=args.transport,
+        host=args.host,
+        port=args.port,
+    )
 
 
 def _strategy_choices():
@@ -127,6 +146,19 @@ def main() -> None:
     p = sub.add_parser("export", help="导出 Obsidian 笔记")
     p.add_argument("--out", default=None, help="输出目录（默认使用配置中的 export_dir）")
     p.add_argument("--work-id", type=int, default=None)
+    p.add_argument(
+        "--link-mode",
+        default="external",
+        choices=["external", "local", "plain"],
+        help="时间戳链接模式: external / local / plain",
+    )
+    p.add_argument(
+        "--local-base-url",
+        default="http://127.0.0.1:8765",
+        help="local 链接模式的基础 URL（默认 http://127.0.0.1:8765）",
+    )
+    p.add_argument("--no-incremental", action="store_true", help="禁用增量跳过，强制全量覆写")
+    p.add_argument("--no-moc", action="store_true", help="不生成总目录与标签 MOC 页")
     p.set_defaults(fn=cmd_export)
 
     p = sub.add_parser("serve", help="启动本地 Web 服务")
@@ -134,6 +166,12 @@ def main() -> None:
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true", help="启动时不自动打开浏览器")
     p.set_defaults(fn=cmd_serve)
+
+    p = sub.add_parser("mcp", help="启动原生 MCP Server（stdio / streamable-http）")
+    p.add_argument("--transport", default="stdio", help="传输方式: stdio 或 streamable-http")
+    p.add_argument("--host", default="127.0.0.1", help="HTTP 监听地址（默认 127.0.0.1）")
+    p.add_argument("--port", type=int, default=8766, help="HTTP 监听端口（默认 8766）")
+    p.set_defaults(fn=cmd_mcp)
 
     sub.add_parser("status", help="查看库状态").set_defaults(fn=cmd_status)
 
