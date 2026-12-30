@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "videokb"
-version = "1.0.0"
+version = "1.0.1"
 description = "Local-first video knowledge base with evidence-enriched chunking, hybrid SQLite FTS5 + ONNX retrieval, Obsidian sync, and native MCP server"
 readme = "README.md"
 license = "MIT"

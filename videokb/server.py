@@ -540,7 +540,7 @@ def api_upload(
 def api_retry(work_id: int):
     with closing(connect()) as conn:
         if not conn.execute("SELECT 1 FROM works WHERE id=?", (work_id,)).fetchone():
-            return JSONResponse({"ok": False}, status_code=404)
+            return JSONResponse({"ok": False, "message": "作品不存在"}, status_code=404)
     pipeline.enqueue(work_id, priority=PRIORITY_HIGH)
     return {"ok": True}
 
@@ -550,7 +550,7 @@ def api_delete(work_id: int):
     with closing(connect()) as conn:
         w = conn.execute("SELECT file_path FROM works WHERE id=?", (work_id,)).fetchone()
         if not w:
-            return JSONResponse({"ok": False}, status_code=404)
+            return JSONResponse({"ok": False, "message": "作品不存在"}, status_code=404)
         conn.execute("DELETE FROM works WHERE id=?", (work_id,))
         for tbl in ("chunks", "segments", "keyframes", "notes"):
             conn.execute(f"DELETE FROM {tbl} WHERE work_id=?", (work_id,))
@@ -1664,7 +1664,7 @@ def api_eval_save(body: EvalAnnotation):
 def api_eval_delete(qid: str):
     eval_file = _eval_file()
     if not eval_file.exists():
-        return JSONResponse({"ok": False}, status_code=404)
+        return JSONResponse({"ok": False, "message": "标注记录不存在"}, status_code=404)
     items = [json.loads(ln) for ln in eval_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
     rest = [it for it in items if it["qid"] != qid]
     with open(eval_file, "w", encoding="utf-8") as f:
@@ -1716,6 +1716,7 @@ def index():
     return FileResponse(
         _static_dir() / "index.html",
         media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "no-cache"},
     )
 
 
@@ -1724,7 +1725,11 @@ def static_annotate():
     p = _static_dir() / "annotate.html"
     if not p.is_file():
         return JSONResponse({"ok": False}, status_code=404)
-    return FileResponse(p, media_type="text/html; charset=utf-8")
+    return FileResponse(
+        p,
+        media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @app.get("/static/{name}")

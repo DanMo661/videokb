@@ -37,11 +37,11 @@ def _find_real_node() -> str | None:
 
 
 def test_v10_version_metadata_and_docs_consistency():
-    assert __version__ == "1.0.0"
+    assert re.match(r"^1\.\d+\.\d+$", __version__)
 
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     proj = pyproject["project"]
-    assert proj["version"] == "1.0.0"
+    assert proj["version"] == __version__
     assert proj["requires-python"] == ">=3.11,<3.14"
     assert len(proj["description"].strip()) >= 20
     assert {"video-rag", "knowledge-base", "obsidian", "mcp", "local-first"} <= set(proj["keywords"])
@@ -53,7 +53,7 @@ def test_v10_version_metadata_and_docs_consistency():
     assert proj["urls"]["Homepage"] == "https://github.com/DanMo661/videokb"
 
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert changelog.lstrip().startswith("# Changelog\n\n## v1.0.0 (2026-12-30)")
+    assert changelog.lstrip().startswith(f"# Changelog\n\n## v{__version__} (")
 
     readme_en = (ROOT / "README.md").read_text(encoding="utf-8")
     readme_zh = (ROOT / "README_ZH.md").read_text(encoding="utf-8")

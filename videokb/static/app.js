@@ -349,12 +349,76 @@ function parseHashTarget(hashStr) {
   return { workId, t_s };
 }
 
+function buildWorkHash(workId, seekSeconds = null) {
+  const rawId = typeof workId === 'boolean' ? Number.NaN : Number(workId);
+  if (!Number.isSafeInteger(rawId) || rawId <= 0) return '';
+  if (seekSeconds == null || typeof seekSeconds === 'boolean') {
+    return `#work=${rawId}`;
+  }
+  const rawSec = Number(seekSeconds);
+  if (!Number.isFinite(rawSec) || rawSec <= 0) {
+    return `#work=${rawId}`;
+  }
+  const floorSec = Math.floor(rawSec);
+  if (floorSec <= 0) {
+    return `#work=${rawId}`;
+  }
+  return `#work=${rawId}&t=${floorSec}`;
+}
+
+function isNetworkRequestError(err) {
+  if (!err) return false;
+  const msg = typeof err === 'string'
+    ? err
+    : String((err && err.message) || err || '');
+  return /failed to fetch|networkerror|network error|load failed|fetch failed|network request failed|err_connection_refused|econnrefused|err_network|\bterminated\b/i.test(msg);
+}
+
+function formatRequestError(err, fallback = '请求失败', hostPort = '') {
+  const baseFallback = String(fallback || '').trim() || '请求失败';
+  if (isNetworkRequestError(err)) {
+    const hostSuffix = hostPort ? `（${hostPort}）` : '';
+    const offlineMsg = `无法连接到本地服务${hostSuffix}，请确认 VideoKB 后端正在运行`;
+    return fallback ? `${baseFallback}：${offlineMsg}` : offlineMsg;
+  }
+  let msg = '';
+  if (typeof err === 'string') {
+    msg = err.trim();
+  } else if (err && typeof err.message === 'string') {
+    msg = err.message.trim();
+  } else if (err != null) {
+    msg = String(err).trim();
+  }
+  if (!msg || msg === '[object Object]') {
+    return baseFallback;
+  }
+  if (!fallback) return msg;
+  if (msg === baseFallback || msg.startsWith(`${baseFallback}：`)) {
+    return msg;
+  }
+  return `${baseFallback}：${msg}`;
+}
+
+async function safeJson(resp) {
+  if (!resp || typeof resp.json !== 'function') return {};
+  try {
+    const data = await resp.json();
+    return data && typeof data === 'object' ? data : {};
+  } catch {
+    return {};
+  }
+}
+
 export {
   buildExternalUrl,
+  buildWorkHash,
+  formatRequestError,
+  isNetworkRequestError,
   matchCandidateWork,
   parseAnswerSegments,
   parseHashTarget,
   parseTimeStr,
+  safeJson,
   selectPairedHistory,
 };
 
@@ -363,6 +427,23 @@ if (typeof document !== 'undefined') {
     setup() {
       const hostPort = window.location.host || '127.0.0.1:8765';
       const initialLoaded = ref(false);
+      const serverOffline = ref(false);
+      const reconnecting = ref(false);
+      let worksHealthy = true;
+      let needsWorksSync = false;
+
+      function markBackendHealthyIfWorksOk() {
+        if (worksHealthy) {
+          serverOffline.value = false;
+        }
+      }
+
+      function markBackendOffline() {
+        worksHealthy = false;
+        needsWorksSync = true;
+        serverOffline.value = true;
+      }
+
       const works = ref([]);
       const queue = ref({ waiting: 0, current: null, done: 0, failed: 0, backfilling: 0 });
 
@@ -511,18 +592,22 @@ if (typeof document !== 'undefined') {
         }
         try {
           const resp = await fetch('/api/upload', { method: 'POST', body: fd });
-          const r = await resp.json();
+          const r = await safeJson(resp);
           if (resp.ok && r.ok) {
+            markBackendHealthyIfWorksOk();
             const msg = `上传完成：入队 ${r.queued} 个${r.skipped ? `，去重跳过 ${r.skipped} 个` : ''}`;
             uploadStatusText.value = msg;
             toast(msg);
           } else {
-            const errMsg = r.message || `上传失败 (${resp.status})`;
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            const errMsg = r.message || `上传失败 (HTTP ${resp.status})`;
             uploadStatusText.value = errMsg;
             toast(errMsg);
           }
         } catch (e) {
-          const errMsg = '上传失败：' + String(e);
+          if (isNetworkRequestError(e)) markBackendOffline();
+          const errMsg = formatRequestError(e, '上传失败', hostPort);
           uploadStatusText.value = errMsg;
           toast(errMsg);
         } finally {
@@ -551,19 +636,24 @@ if (typeof document !== 'undefined') {
         if (!text) return toast('先粘贴链接');
         submittingLinks.value = true;
         try {
-          const r = await (await fetch('/api/submit', {
+          const resp = await fetch('/api/submit', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ text }),
-          })).json();
-          if (r.ok) {
+          });
+          const r = await safeJson(resp);
+          if (resp.ok && r.ok) {
+            markBackendHealthyIfWorksOk();
             toast(`已收录：自动处理 ${r.queued} 件，抖音待解析 ${r.douyin} 件`);
             linksText.value = '';
           } else {
-            toast(r.message || '提交失败');
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            toast(r.message || `提交失败 (HTTP ${resp.status})`);
           }
         } catch (e) {
-          toast('请求失败：' + e);
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '提交失败', hostPort));
         } finally {
           submittingLinks.value = false;
           refreshWorks();
@@ -573,11 +663,20 @@ if (typeof document !== 'undefined') {
       async function processInbox() {
         processingInbox.value = true;
         try {
-          const r = await (await fetch('/api/process-inbox', { method: 'POST' })).json();
-          toast(r.message || `已排队 ${r.queued} 件`);
-          refreshWorks();
+          const resp = await fetch('/api/process-inbox', { method: 'POST' });
+          const r = await safeJson(resp);
+          if (resp.ok && r.ok) {
+            markBackendHealthyIfWorksOk();
+            toast(r.message || `已排队 ${r.queued ?? 0} 件`);
+            refreshWorks();
+          } else {
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            toast(r.message || `编目 inbox 失败 (HTTP ${resp.status})`);
+          }
         } catch (e) {
-          toast('请求失败：' + e);
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '编目 inbox 失败', hostPort));
         } finally {
           processingInbox.value = false;
         }
@@ -643,12 +742,19 @@ if (typeof document !== 'undefined') {
       async function loadQueryHistory() {
         historyLoading.value = true;
         try {
-          const r = await (await fetch('/api/queries?limit=30')).json();
-          if (r.ok) {
+          const resp = await fetch('/api/queries?limit=30');
+          const r = await safeJson(resp);
+          if (resp.ok && r.ok) {
+            markBackendHealthyIfWorksOk();
             queryHistory.value = r.queries || [];
+          } else {
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            toast(r.message || `载入历史记录失败 (HTTP ${resp.status})`);
           }
-        } catch {
-          toast('载入历史记录失败');
+        } catch (e) {
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '载入历史记录失败', hostPort));
         } finally {
           historyLoading.value = false;
         }
@@ -686,12 +792,19 @@ if (typeof document !== 'undefined') {
       async function deleteHistoryItem(id) {
         try {
           const resp = await fetch(`/api/queries/${id}`, { method: 'DELETE' });
-          if (resp.ok) {
-            queryHistory.value = queryHistory.value.filter((q) => q.id !== id);
-            toast('已删除提问记录');
+          if (!resp.ok) {
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            const r = await safeJson(resp);
+            toast(r.message || `删除提问记录失败 (HTTP ${resp.status})`);
+            return;
           }
-        } catch {
-          toast('删除失败');
+          markBackendHealthyIfWorksOk();
+          queryHistory.value = queryHistory.value.filter((q) => q.id !== id);
+          toast('已删除提问记录');
+        } catch (e) {
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '删除提问记录失败', hostPort));
         }
       }
 
@@ -750,6 +863,7 @@ if (typeof document !== 'undefined') {
 
         const localController = new AbortController();
         streamController = localController;
+        let sawDone = false;
 
         const processSseFrame = (frame) => {
           if (localController.signal.aborted || !frame.trim()) return;
@@ -779,6 +893,7 @@ if (typeof document !== 'undefined') {
             targetMsg.answer += data.text || '';
             scrollChatBottom();
           } else if (eventName === 'done') {
+            sawDone = true;
             targetMsg.queryId = data.query_id ?? null;
             if (typeof data.answer === 'string' && data.answer) {
               targetMsg.answer = data.answer;
@@ -804,9 +919,16 @@ if (typeof document !== 'undefined') {
             body: JSON.stringify(payload),
             signal: localController.signal,
           });
-          if (!resp.ok || !resp.body) {
-            throw new Error(`HTTP ${resp.status}`);
+          if (!resp.ok) {
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            const errData = await safeJson(resp);
+            throw new Error(errData.message || `HTTP ${resp.status}`);
           }
+          if (!resp.body) {
+            throw new Error('响应流为空');
+          }
+          markBackendHealthyIfWorksOk();
           const reader = resp.body.getReader();
           const decoder = new TextDecoder('utf-8');
           let buffer = '';
@@ -827,7 +949,10 @@ if (typeof document !== 'undefined') {
               break;
             }
           }
-          if (!targetMsg.answer && !targetMsg.error) {
+          if (!localController.signal.aborted && !sawDone && !targetMsg.error) {
+            userMsg.failed = true;
+            targetMsg.error = '流式回答意外中断，结果可能不完整，请重试。';
+          } else if (!targetMsg.answer && !targetMsg.error) {
             userMsg.failed = true;
           }
         } catch (e) {
@@ -835,7 +960,8 @@ if (typeof document !== 'undefined') {
           if (e && e.name === 'AbortError') {
             targetMsg.aborted = true;
           } else {
-            targetMsg.error = '问讯失败：' + String(e);
+            if (isNetworkRequestError(e)) markBackendOffline();
+            targetMsg.error = formatRequestError(e, '问讯失败', hostPort);
           }
         } finally {
           targetMsg.streaming = false;
@@ -851,20 +977,46 @@ if (typeof document !== 'undefined') {
 
       // ---- 知识库管理操作 ----
       async function retryWork(id) {
-        await fetch(`/api/retry/${id}`, { method: 'POST' });
-        toast('已重新排队');
-        refreshWorks();
+        try {
+          const resp = await fetch(`/api/retry/${id}`, { method: 'POST' });
+          const r = await safeJson(resp);
+          if (!resp.ok || r.ok === false) {
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            toast(r.message || `重试失败 (HTTP ${resp.status})`);
+            return;
+          }
+          markBackendHealthyIfWorksOk();
+          toast('已重新排队');
+          refreshWorks();
+        } catch (e) {
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '重试失败', hostPort));
+        }
       }
 
       async function deleteWork(id) {
         if (!confirm('确定删除该条目？sources/ 内由本工具下载的源文件会一并清除。')) return;
-        await fetch(`/api/delete/${id}`, { method: 'POST' });
-        selectedWorkIds.value = selectedWorkIds.value.filter((x) => x !== id);
-        if (drawerOpen.value && drawerWorkId.value === id) {
-          closeDrawer();
+        try {
+          const resp = await fetch(`/api/delete/${id}`, { method: 'POST' });
+          const r = await safeJson(resp);
+          if (!resp.ok || r.ok === false) {
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            toast(r.message || `删除失败 (HTTP ${resp.status})`);
+            return;
+          }
+          markBackendHealthyIfWorksOk();
+          selectedWorkIds.value = selectedWorkIds.value.filter((x) => x !== id);
+          if (drawerOpen.value && drawerWorkId.value === id) {
+            closeDrawer();
+          }
+          toast('已删除');
+          refreshWorks();
+        } catch (e) {
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '删除失败', hostPort));
         }
-        toast('已删除');
-        refreshWorks();
       }
 
       const exportOpen = ref(false);
@@ -912,8 +1064,9 @@ if (typeof document !== 'undefined') {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
           });
-          const r = await resp.json();
+          const r = await safeJson(resp);
           if (resp.ok && r.ok) {
+            markBackendHealthyIfWorksOk();
             exportResult.value = {
               ok: true,
               written: r.written ?? r.count ?? 0,
@@ -924,12 +1077,15 @@ if (typeof document !== 'undefined') {
             };
             toast(`导出完成：新增/更新 ${exportResult.value.written} 篇、跳过未变更 ${exportResult.value.skipped} 篇、MOC ${exportResult.value.moc_count} 份`);
           } else {
-            const msg = r.message || `导出失败 (${resp.status})`;
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            const msg = r.message || `导出失败 (HTTP ${resp.status})`;
             exportResult.value = { ok: false, message: msg };
             toast(msg);
           }
         } catch (e) {
-          const msg = '导出失败：' + String(e);
+          if (isNetworkRequestError(e)) markBackendOffline();
+          const msg = formatRequestError(e, '导出失败', hostPort);
           exportResult.value = { ok: false, message: msg };
           toast(msg);
         } finally {
@@ -945,6 +1101,18 @@ if (typeof document !== 'undefined') {
       const drawerDetail = ref(null);
       const drawerTab = ref('notes');
       let drawerReqSeq = 0;
+      let drawerAbortController = null;
+
+      const drawerTitle = computed(() => {
+        if (drawerDetail.value && drawerDetail.value.work) {
+          return drawerDetail.value.work.title || '（未命名）';
+        }
+        if (drawerLoading.value) {
+          return '载入中…';
+        }
+        const cached = works.value.find((w) => w.id === drawerWorkId.value);
+        return (cached && cached.title) ? cached.title : '加载失败';
+      });
 
       const videoRef = ref(null);
       const currentTime = ref(0);
@@ -1059,8 +1227,25 @@ if (typeof document !== 'undefined') {
         }
       }
 
+      function syncWorkUrlHash(workId, seekSeconds = null) {
+        const hash = buildWorkHash(workId, seekSeconds);
+        if (!hash) return;
+        try {
+          if (window.location.hash !== hash) {
+            window.history.replaceState(
+              null,
+              '',
+              window.location.pathname + window.location.search + hash,
+            );
+          }
+        } catch {}
+      }
+
       function seekTo(t) {
         applySeekToVideo(t);
+        if (drawerOpen.value && drawerWorkId.value != null) {
+          syncWorkUrlHash(drawerWorkId.value, Math.max(0, Number(t) || 0));
+        }
       }
 
       function retryLocalPlayback() {
@@ -1095,14 +1280,33 @@ if (typeof document !== 'undefined') {
       }
 
       async function openWorkDrawer(workId, seekSeconds = null) {
+        if (!workId || Number(workId) <= 0) return;
         const targetSeek = seekSeconds !== null ? Math.max(0, Number(seekSeconds) || 0) : null;
         if (drawerOpen.value && drawerWorkId.value === workId && !drawerLoading.value && drawerDetail.value) {
           if (targetSeek !== null) {
             seekTo(targetSeek);
+          } else {
+            syncWorkUrlHash(workId, currentTime.value);
+          }
+          return;
+        }
+        if (drawerOpen.value && drawerWorkId.value === workId && drawerLoading.value) {
+          if (targetSeek !== null && targetSeek !== pendingSeek.value) {
+            pendingSeek.value = targetSeek;
+            currentTime.value = targetSeek;
+            syncWorkUrlHash(workId, targetSeek);
+          } else {
+            syncWorkUrlHash(workId, pendingSeek.value);
           }
           return;
         }
 
+        if (drawerAbortController) {
+          drawerAbortController.abort();
+          drawerAbortController = null;
+        }
+        const localAbort = new AbortController();
+        drawerAbortController = localAbort;
         const reqId = ++drawerReqSeq;
         drawerOpen.value = true;
         drawerWorkId.value = workId;
@@ -1111,51 +1315,83 @@ if (typeof document !== 'undefined') {
         drawerDetail.value = null;
         drawerTab.value = 'notes';
         editingTitle.value = false;
+        savingTitle.value = false;
         newTagInput.value = '';
+        savingTags.value = false;
         showNewNoteForm.value = false;
+        savingNewNote.value = false;
         editingNoteId.value = null;
+        savingEditNote.value = false;
         transcriptFilter.value = '';
         videoLoadFailed.value = false;
         forceFallbackView.value = false;
         pendingSeek.value = targetSeek;
         currentTime.value = targetSeek ?? 0;
+        syncWorkUrlHash(workId, targetSeek);
 
         try {
-          const resp = await fetch(`/api/works/${workId}`);
-          const data = await resp.json();
+          const resp = await fetch(`/api/works/${workId}`, { signal: localAbort.signal });
+          const data = await safeJson(resp);
           if (reqId !== drawerReqSeq || !drawerOpen.value) {
             return;
           }
-          if (!resp.ok) {
-            drawerError.value = data.message || '加载视频详情失败';
+          if (!resp.ok || !data || !data.work) {
+            if (resp.status >= 500 || (resp.ok && (!data || !data.work))) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            drawerError.value = (data && data.message) || `加载视频详情失败 (HTTP ${resp.status})`;
             drawerLoading.value = false;
             return;
           }
+          markBackendHealthyIfWorksOk();
           drawerDetail.value = data;
           drawerLoading.value = false;
+          if (!worksHealthy) refreshWorks();
           await nextTick();
-          if (reqId === drawerReqSeq && targetSeek !== null) {
-            applySeekToVideo(targetSeek);
+          if (reqId === drawerReqSeq && drawerOpen.value && pendingSeek.value !== null) {
+            applySeekToVideo(pendingSeek.value);
           }
         } catch (e) {
+          if (e && e.name === 'AbortError') {
+            return;
+          }
           if (reqId === drawerReqSeq) {
-            drawerError.value = '加载视频详情失败：' + String(e);
+            if (isNetworkRequestError(e)) markBackendOffline();
+            drawerError.value = formatRequestError(e, '加载视频详情失败', hostPort);
             drawerLoading.value = false;
           }
         } finally {
+          if (drawerAbortController === localAbort) {
+            drawerAbortController = null;
+          }
           if (reqId === drawerReqSeq) {
             drawerLoading.value = false;
           }
         }
       }
 
+      function retryOpenDrawer() {
+        if (drawerWorkId.value == null) return null;
+        return openWorkDrawer(drawerWorkId.value, pendingSeek.value);
+      }
+
       function closeDrawer() {
         drawerReqSeq += 1;
+        if (drawerAbortController) {
+          drawerAbortController.abort();
+          drawerAbortController = null;
+        }
         if (videoRef.value) {
           try { videoRef.value.pause(); } catch {}
         }
+        editingTitle.value = false;
+        savingTitle.value = false;
+        savingTags.value = false;
+        showNewNoteForm.value = false;
+        savingNewNote.value = false;
+        editingNoteId.value = null;
+        savingEditNote.value = false;
         drawerOpen.value = false;
-        if (window.location.hash && /^#work=\d+/i.test(window.location.hash)) {
+        if (window.location.hash && Boolean(parseHashTarget(window.location.hash))) {
           try {
             window.history.replaceState(null, '', window.location.pathname + window.location.search);
           } catch {}
@@ -1182,63 +1418,95 @@ if (typeof document !== 'undefined') {
       }
 
       async function saveTitle() {
+        const targetWorkId = drawerWorkId.value;
+        const reqSeq = drawerReqSeq;
+        if (savingTitle.value || targetWorkId == null) return;
         const next = titleDraft.value.trim();
         if (!next) return toast('标题不能为空');
         if (next.length > 300) return toast('标题长度不能超过 300 字符');
         savingTitle.value = true;
         try {
-          const resp = await fetch(`/api/works/${drawerWorkId.value}`, {
+          const resp = await fetch(`/api/works/${targetWorkId}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ title: next }),
           });
-          const r = await resp.json();
-          if (!resp.ok) return toast(r.message || '保存标题失败');
-          drawerDetail.value.work = r.work;
+          const r = await safeJson(resp);
+          if (!resp.ok || !r.work) {
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            return toast(r.message || `保存标题失败 (HTTP ${resp.status})`);
+          }
+          markBackendHealthyIfWorksOk();
           syncWorkSummaryInList(r.work);
-          editingTitle.value = false;
+          if (drawerDetail.value?.work?.id === targetWorkId) {
+            drawerDetail.value.work = r.work;
+            editingTitle.value = false;
+          }
           toast('标题已更新');
         } catch (e) {
-          toast('保存标题失败：' + e);
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '保存标题失败', hostPort));
         } finally {
-          savingTitle.value = false;
+          if (reqSeq === drawerReqSeq) {
+            savingTitle.value = false;
+          }
         }
       }
 
       async function updateTags(nextTags) {
+        const targetWorkId = drawerWorkId.value;
+        const reqSeq = drawerReqSeq;
+        if (savingTags.value || targetWorkId == null) return false;
         savingTags.value = true;
         try {
-          const resp = await fetch(`/api/works/${drawerWorkId.value}`, {
+          const resp = await fetch(`/api/works/${targetWorkId}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ tags: nextTags }),
           });
-          const r = await resp.json();
-          if (!resp.ok) return toast(r.message || '更新标签失败');
-          drawerDetail.value.work = r.work;
+          const r = await safeJson(resp);
+          if (!resp.ok || !r.work) {
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            toast(r.message || `更新标签失败 (HTTP ${resp.status})`);
+            return false;
+          }
+          markBackendHealthyIfWorksOk();
           syncWorkSummaryInList(r.work);
+          if (drawerDetail.value?.work?.id === targetWorkId) {
+            drawerDetail.value.work = r.work;
+          }
+          return true;
         } catch (e) {
-          toast('更新标签失败：' + e);
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '更新标签失败', hostPort));
+          return false;
         } finally {
-          savingTags.value = false;
+          if (reqSeq === drawerReqSeq) {
+            savingTags.value = false;
+          }
         }
       }
 
-      function addTag() {
+      async function addTag() {
         const tag = newTagInput.value.trim();
-        if (!tag || !drawerDetail.value) return;
+        const targetWorkId = drawerWorkId.value;
+        if (!tag || !drawerDetail.value || savingTags.value || targetWorkId == null) return;
         const cur = drawerDetail.value.work.summary.tags || [];
         if (cur.includes(tag)) {
           newTagInput.value = '';
           return;
         }
         if (cur.length >= 20) return toast('每个视频最多 20 个标签');
-        newTagInput.value = '';
-        updateTags([...cur, tag]);
+        const ok = await updateTags([...cur, tag]);
+        if (ok && drawerWorkId.value === targetWorkId && newTagInput.value.trim() === tag) {
+          newTagInput.value = '';
+        }
       }
 
       function removeTag(tag) {
-        if (!drawerDetail.value) return;
+        if (!drawerDetail.value || savingTags.value) return;
         const cur = drawerDetail.value.work.summary.tags || [];
         updateTags(cur.filter((t) => t !== tag));
       }
@@ -1253,11 +1521,14 @@ if (typeof document !== 'undefined') {
       }
 
       async function createNote() {
+        const targetWorkId = drawerWorkId.value;
+        const reqSeq = drawerReqSeq;
+        if (savingNewNote.value || targetWorkId == null) return;
         const point = newNoteForm.point.trim();
         if (!point) return toast('卡片要点不能为空');
         savingNewNote.value = true;
         try {
-          const resp = await fetch(`/api/works/${drawerWorkId.value}/notes`, {
+          const resp = await fetch(`/api/works/${targetWorkId}/notes`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1266,17 +1537,35 @@ if (typeof document !== 'undefined') {
               detail: newNoteForm.detail.trim(),
             }),
           });
-          const r = await resp.json();
-          if (!resp.ok) return toast(r.message || '新增卡片失败');
-          drawerDetail.value.notes.push(r.note);
-          drawerDetail.value.work.notes = drawerDetail.value.notes.length;
-          syncWorkSummaryInList(drawerDetail.value.work);
-          showNewNoteForm.value = false;
+          const r = await safeJson(resp);
+          if (!resp.ok || !r.note) {
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            return toast(r.message || `新增卡片失败 (HTTP ${resp.status})`);
+          }
+          markBackendHealthyIfWorksOk();
+          if (drawerDetail.value?.work?.id === targetWorkId) {
+            if (!Array.isArray(drawerDetail.value.notes)) {
+              drawerDetail.value.notes = [];
+            }
+            drawerDetail.value.notes.push(r.note);
+            drawerDetail.value.work.notes = drawerDetail.value.notes.length;
+            syncWorkSummaryInList(drawerDetail.value.work);
+            showNewNoteForm.value = false;
+          } else {
+            const idx = works.value.findIndex((w) => w.id === targetWorkId);
+            if (idx >= 0) {
+              works.value[idx] = { ...works.value[idx], notes: (works.value[idx].notes || 0) + 1 };
+            }
+          }
           toast('已新增知识卡片');
         } catch (e) {
-          toast('新增卡片失败：' + e);
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '新增卡片失败', hostPort));
         } finally {
-          savingNewNote.value = false;
+          if (reqSeq === drawerReqSeq) {
+            savingNewNote.value = false;
+          }
         }
       }
 
@@ -1288,11 +1577,15 @@ if (typeof document !== 'undefined') {
       }
 
       async function saveEditNote() {
+        const targetWorkId = drawerWorkId.value;
+        const targetNoteId = editingNoteId.value;
+        const reqSeq = drawerReqSeq;
+        if (savingEditNote.value || targetNoteId == null) return;
         const point = editNoteForm.point.trim();
         if (!point) return toast('卡片要点不能为空');
         savingEditNote.value = true;
         try {
-          const resp = await fetch(`/api/notes/${editingNoteId.value}`, {
+          const resp = await fetch(`/api/notes/${targetNoteId}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1301,38 +1594,66 @@ if (typeof document !== 'undefined') {
               detail: editNoteForm.detail.trim(),
             }),
           });
-          const r = await resp.json();
-          if (!resp.ok) return toast(r.message || '保存卡片失败');
-          const idx = drawerDetail.value.notes.findIndex((x) => x.id === editingNoteId.value);
-          if (idx >= 0) drawerDetail.value.notes[idx] = r.note;
-          editingNoteId.value = null;
+          const r = await safeJson(resp);
+          if (!resp.ok || !r.note) {
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            return toast(r.message || `保存卡片失败 (HTTP ${resp.status})`);
+          }
+          markBackendHealthyIfWorksOk();
+          if (drawerDetail.value?.work?.id === targetWorkId && Array.isArray(drawerDetail.value.notes)) {
+            const idx = drawerDetail.value.notes.findIndex((x) => x.id === targetNoteId);
+            if (idx >= 0) drawerDetail.value.notes[idx] = r.note;
+          }
+          if (editingNoteId.value === targetNoteId) {
+            editingNoteId.value = null;
+          }
           toast('已保存知识卡片');
         } catch (e) {
-          toast('保存卡片失败：' + e);
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '保存卡片失败', hostPort));
         } finally {
-          savingEditNote.value = false;
+          if (reqSeq === drawerReqSeq) {
+            savingEditNote.value = false;
+          }
         }
       }
 
       async function deleteNote(noteId) {
         if (!confirm('确定删除这张知识卡片？')) return;
+        const targetWorkId = drawerWorkId.value;
         try {
           const resp = await fetch(`/api/notes/${noteId}`, { method: 'DELETE' });
-          if (!resp.ok) {
-            const r = await resp.json();
-            return toast(r.message || '删除卡片失败');
+          const r = await safeJson(resp);
+          if (!resp.ok || r.ok === false) {
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            return toast(r.message || `删除卡片失败 (HTTP ${resp.status})`);
           }
-          drawerDetail.value.notes = drawerDetail.value.notes.filter((n) => n.id !== noteId);
-          drawerDetail.value.work.notes = drawerDetail.value.notes.length;
-          syncWorkSummaryInList(drawerDetail.value.work);
+          markBackendHealthyIfWorksOk();
+          if (drawerDetail.value?.work?.id === targetWorkId && Array.isArray(drawerDetail.value.notes)) {
+            drawerDetail.value.notes = drawerDetail.value.notes.filter((n) => n.id !== noteId);
+            drawerDetail.value.work.notes = drawerDetail.value.notes.length;
+            syncWorkSummaryInList(drawerDetail.value.work);
+          } else if (targetWorkId != null) {
+            const idx = works.value.findIndex((w) => w.id === targetWorkId);
+            if (idx >= 0) {
+              works.value[idx] = { ...works.value[idx], notes: Math.max(0, (works.value[idx].notes || 0) - 1) };
+            }
+          }
+          if (editingNoteId.value === noteId) {
+            editingNoteId.value = null;
+          }
           toast('已删除卡片');
         } catch (e) {
-          toast('删除卡片失败：' + e);
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '删除卡片失败', hostPort));
         }
       }
 
       // ---- 系统设置 ----
       const settingsOpen = ref(false);
+      const savingSettings = ref(false);
       const settingsForm = reactive(Object.fromEntries(SETTING_KEYS.map((k) => [k, ''])));
       const whisperModelOptions = computed(() => {
         const cur = String(settingsForm.whisper_model || '').trim();
@@ -1352,10 +1673,19 @@ if (typeof document !== 'undefined') {
         try {
           const resp = await fetch('/api/storage');
           if (resp.ok) {
-            const data = await resp.json();
-            if (data.ok) storageInfo.value = data;
+            const data = await safeJson(resp);
+            if (data.ok) {
+              markBackendHealthyIfWorksOk();
+              storageInfo.value = data;
+            } else {
+              markBackendOffline();
+            }
+          } else if (resp.status >= 500) {
+            markBackendOffline();
           }
-        } catch {}
+        } catch (e) {
+          if (isNetworkRequestError(e)) markBackendOffline();
+        }
       }
 
       async function runStorageCleanup(action) {
@@ -1370,16 +1700,20 @@ if (typeof document !== 'undefined') {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action }),
           });
-          const r = await resp.json();
+          const r = await safeJson(resp);
           if (resp.ok && r.ok) {
+            markBackendHealthyIfWorksOk();
             toast(`已处理 ${r.processed} 个文件，释放 ${formatBytes(r.freed_bytes)}`);
             await loadStorageInfo();
             refreshWorks();
           } else {
-            toast(r.message || '清理失败');
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            toast(r.message || `清理失败 (HTTP ${resp.status})`);
           }
         } catch (e) {
-          toast('清理失败：' + e);
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '清理失败', hostPort));
         } finally {
           cleaningStorage.value = false;
         }
@@ -1387,7 +1721,13 @@ if (typeof document !== 'undefined') {
 
       async function loadSettingsState() {
         try {
-          const r = await (await fetch('/api/settings')).json();
+          const resp = await fetch('/api/settings');
+          const r = await safeJson(resp);
+          if (!resp.ok || !r.ok) {
+            if (resp.status >= 500 || resp.ok) markBackendOffline();
+            return null;
+          }
+          markBackendHealthyIfWorksOk();
           if (r.settings && r.settings.export_dir) {
             defaultExportDir.value = r.settings.export_dir;
           }
@@ -1395,7 +1735,8 @@ if (typeof document !== 'undefined') {
           visionConfigured.value = Boolean(r.vision_configured);
           envOverridden.value = r.env_overridden || [];
           return r;
-        } catch {
+        } catch (e) {
+          if (isNetworkRequestError(e)) markBackendOffline();
           return null;
         }
       }
@@ -1406,10 +1747,12 @@ if (typeof document !== 'undefined') {
           testResults[k].ok = null;
         });
         const r = await loadSettingsState();
-        if (r && r.settings) {
-          for (const k of SETTING_KEYS) {
-            settingsForm[k] = r.settings[k] || '';
-          }
+        if (!r || !r.settings) {
+          toast(`无法加载系统设置：请确认本地服务（${hostPort}）正在运行`);
+          return;
+        }
+        for (const k of SETTING_KEYS) {
+          settingsForm[k] = r.settings[k] || '';
         }
         loadStorageInfo();
         settingsOpen.value = true;
@@ -1428,14 +1771,17 @@ if (typeof document !== 'undefined') {
       }
 
       async function saveSettingsForm() {
+        if (savingSettings.value) return;
+        savingSettings.value = true;
         try {
           const resp = await fetch('/api/settings', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(collectSettingsPatch()),
           });
-          const r = await resp.json();
-          if (r.ok) {
+          const r = await safeJson(resp);
+          if (resp.ok && r.ok) {
+            markBackendHealthyIfWorksOk();
             if (r.settings && r.settings.export_dir) {
               defaultExportDir.value = r.settings.export_dir;
               localStorage.setItem('vkExportDir', r.settings.export_dir);
@@ -1448,10 +1794,15 @@ if (typeof document !== 'undefined') {
             closeSettings();
             loadSettingsState();
           } else {
-            toast(r.message || '保存失败');
+            if (resp.status >= 500) markBackendOffline();
+            else markBackendHealthyIfWorksOk();
+            toast(r.message || `保存失败 (HTTP ${resp.status})`);
           }
         } catch (e) {
-          toast('保存失败：' + e);
+          if (isNetworkRequestError(e)) markBackendOffline();
+          toast(formatRequestError(e, '保存设置失败', hostPort));
+        } finally {
+          savingSettings.value = false;
         }
       }
 
@@ -1459,16 +1810,20 @@ if (typeof document !== 'undefined') {
         testResults[kind].ok = null;
         testResults[kind].msg = '探测中…';
         try {
-          const r = await (await fetch('/api/settings/test', {
+          const resp = await fetch('/api/settings/test', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ kind, overrides: collectSettingsPatch() }),
-          })).json();
-          testResults[kind].ok = Boolean(r.ok);
-          testResults[kind].msg = r.message || (r.ok ? '连接成功' : '连接失败');
+          });
+          const r = await safeJson(resp);
+          if (resp.status >= 500) markBackendOffline();
+          else markBackendHealthyIfWorksOk();
+          testResults[kind].ok = Boolean(resp.ok && r.ok);
+          testResults[kind].msg = r.message || (testResults[kind].ok ? '连接成功' : `连接失败 (HTTP ${resp.status})`);
         } catch (e) {
+          if (isNetworkRequestError(e)) markBackendOffline();
           testResults[kind].ok = false;
-          testResults[kind].msg = '请求失败：' + e;
+          testResults[kind].msg = formatRequestError(e, '测试请求失败', hostPort);
         }
       }
 
@@ -1496,10 +1851,39 @@ if (typeof document !== 'undefined') {
         return '';
       };
 
+      const SSE_RECONNECT_COOLDOWN_MS = 5000;
+      let worksTimer = null;
+      let logsTimer = null;
+      let eventSource = null;
+      let worksRefreshing = false;
+      let lastSseReconnectAt = 0;
+      let lastSseErrorRefreshAt = 0;
+
       async function refreshWorks() {
+        worksRefreshing = true;
         try {
-          const r = await (await fetch('/api/works')).json();
-          works.value = r.works || [];
+          const resp = await fetch('/api/works');
+          if (!resp.ok) {
+            markBackendOffline();
+            return false;
+          }
+          const r = await safeJson(resp);
+          if (!r || !Array.isArray(r.works)) {
+            markBackendOffline();
+            return false;
+          }
+          worksHealthy = true;
+          needsWorksSync = false;
+          serverOffline.value = false;
+          if (
+            typeof EventSource !== 'undefined'
+            && eventSource
+            && eventSource.readyState === EventSource.CLOSED
+            && (Date.now() - lastSseReconnectAt >= SSE_RECONNECT_COOLDOWN_MS)
+          ) {
+            connectEvents();
+          }
+          works.value = r.works;
           queue.value = r.queue || queue.value;
           if (r.queue && 'progress' in r.queue) {
             progressInfo.value = r.queue.progress;
@@ -1509,35 +1893,64 @@ if (typeof document !== 'undefined') {
           if (selectedWorkIds.value.some((id) => !validIds.has(id))) {
             selectedWorkIds.value = selectedWorkIds.value.filter((id) => validIds.has(id));
           }
-          if (drawerOpen.value && drawerDetail.value && drawerWorkId.value != null) {
+          if (drawerOpen.value && drawerDetail.value?.work && drawerWorkId.value != null) {
             const updated = works.value.find((w) => w.id === drawerWorkId.value);
-            if (updated) {
+            if (updated && drawerDetail.value.work.id === updated.id) {
               const prevStatus = drawerDetail.value.work.status;
               drawerDetail.value.work.status = updated.status;
               drawerDetail.value.work.error = updated.error;
               if (prevStatus !== 'done' && updated.status === 'done') {
-                const res = await fetch(`/api/works/${drawerWorkId.value}`);
-                if (res.ok && drawerWorkId.value === updated.id) {
-                  drawerDetail.value = await res.json();
+                const res = await fetch(`/api/works/${updated.id}`);
+                if (res.ok) {
+                  const detailData = await safeJson(res);
+                  if (
+                    detailData
+                    && detailData.work
+                    && drawerOpen.value
+                    && drawerWorkId.value === updated.id
+                    && drawerDetail.value?.work?.id === updated.id
+                  ) {
+                    drawerDetail.value = detailData;
+                  }
                 }
               }
             }
           }
-        } catch {}
+          return true;
+        } catch {
+          markBackendOffline();
+          return false;
+        } finally {
+          worksRefreshing = false;
+        }
       }
 
       async function pollLog() {
         try {
           const el = logRef.value;
           const atBottom = el ? (el.scrollTop + el.clientHeight >= el.scrollHeight - 24) : true;
-          const r = await (await fetch('/api/logs?n=60')).json();
-          logLines.value = r.lines || [];
+          const resp = await fetch('/api/logs?n=60');
+          if (!resp.ok) {
+            if (resp.status >= 500) markBackendOffline();
+            return false;
+          }
+          const r = await safeJson(resp);
+          if (!r || !Array.isArray(r.lines)) {
+            markBackendOffline();
+            return false;
+          }
+          markBackendHealthyIfWorksOk();
+          logLines.value = r.lines;
           if (r.log_name) logName.value = r.log_name;
           if (atBottom && el) {
             await nextTick();
             el.scrollTop = el.scrollHeight;
           }
-        } catch {}
+          return true;
+        } catch (e) {
+          if (isNetworkRequestError(e)) markBackendOffline();
+          return false;
+        }
       }
 
       function onGlobalKeydown(e) {
@@ -1559,52 +1972,116 @@ if (typeof document !== 'undefined') {
         }
       }
 
-      let worksTimer = null;
-      let logsTimer = null;
-      let eventSource = null;
+      function onHashChange() {
+        const target = parseHashTarget(window.location.hash);
+        if (target) {
+          openWorkDrawer(target.workId, target.t_s);
+        } else if (drawerOpen.value) {
+          closeDrawer();
+        }
+      }
 
       function connectEvents() {
         if (typeof EventSource === 'undefined') return;
+        lastSseReconnectAt = Date.now();
+        if (eventSource) {
+          try { eventSource.close(); } catch {}
+          eventSource = null;
+        }
         try {
-          eventSource = new EventSource('/api/events');
-          eventSource.addEventListener('open', () => {
+          const es = new EventSource('/api/events');
+          eventSource = es;
+          es.addEventListener('open', () => {
+            if (eventSource !== es) return;
             sseConnected.value = true;
+            markBackendHealthyIfWorksOk();
+            if (needsWorksSync || !initialLoaded.value) {
+              refreshWorks();
+            }
           });
-          eventSource.addEventListener('status', (ev) => {
+          es.addEventListener('status', (ev) => {
+            if (eventSource !== es) return;
             sseConnected.value = true;
+            lastSseErrorRefreshAt = 0;
+            markBackendHealthyIfWorksOk();
             try {
               const data = JSON.parse(ev.data);
               const prevCur = queue.value.current;
               const prevDone = queue.value.done;
               queue.value = { ...queue.value, ...data };
               progressInfo.value = data.progress || null;
-              if (prevCur !== data.current || prevDone !== data.done) {
+              if (needsWorksSync || !initialLoaded.value || prevCur !== data.current || prevDone !== data.done) {
                 refreshWorks();
               }
             } catch {}
           });
-          eventSource.addEventListener('progress', (ev) => {
+          es.addEventListener('progress', (ev) => {
+            if (eventSource !== es) return;
             sseConnected.value = true;
+            lastSseErrorRefreshAt = 0;
+            markBackendHealthyIfWorksOk();
             try {
               progressInfo.value = JSON.parse(ev.data);
             } catch {}
           });
-          eventSource.addEventListener('error', () => {
+          es.addEventListener('error', () => {
+            if (eventSource !== es) return;
             sseConnected.value = false;
+            needsWorksSync = true;
+            const now = Date.now();
+            if (
+              typeof EventSource !== 'undefined'
+              && es.readyState === EventSource.CLOSED
+              && !worksRefreshing
+              && (now - lastSseErrorRefreshAt >= SSE_RECONNECT_COOLDOWN_MS)
+            ) {
+              lastSseErrorRefreshAt = now;
+              refreshWorks();
+            }
           });
         } catch {}
       }
 
+      async function reconnectServer() {
+        if (reconnecting.value) return;
+        reconnecting.value = true;
+        try {
+          lastSseErrorRefreshAt = 0;
+          if (
+            typeof EventSource !== 'undefined'
+            && (!eventSource || eventSource.readyState === EventSource.CLOSED || !sseConnected.value)
+          ) {
+            connectEvents();
+          }
+          const [worksOk] = await Promise.all([
+            refreshWorks(),
+            loadSettingsState(),
+            pollLog(),
+          ]);
+          if (!worksOk) {
+            markBackendOffline();
+            toast(`无法连接到本地服务（${hostPort}），请确认 VideoKB 后端正在运行`);
+            return;
+          }
+          toast('已重新连接到本地服务');
+          if (drawerOpen.value && drawerError.value && drawerWorkId.value != null) {
+            retryOpenDrawer();
+          }
+        } finally {
+          reconnecting.value = false;
+        }
+      }
+
       onMounted(() => {
         document.addEventListener('keydown', onGlobalKeydown);
-        window.addEventListener('hashchange', applyHashNavigation);
+        window.addEventListener('hashchange', onHashChange);
         loadSettingsState();
         refreshWorks();
         pollLog();
         connectEvents();
         applyHashNavigation();
         worksTimer = setInterval(() => {
-          if (!sseConnected.value || queue.value.current != null) {
+          if (!sseConnected.value || queue.value.current != null || serverOffline.value || needsWorksSync) {
             refreshWorks();
           }
         }, 4000);
@@ -1613,13 +2090,17 @@ if (typeof document !== 'undefined') {
 
       onUnmounted(() => {
         document.removeEventListener('keydown', onGlobalKeydown);
-        window.removeEventListener('hashchange', applyHashNavigation);
+        window.removeEventListener('hashchange', onHashChange);
         clearInterval(worksTimer);
         clearInterval(logsTimer);
         clearTimeout(toastTimer);
         if (eventSource) {
           eventSource.close();
           eventSource = null;
+        }
+        if (drawerAbortController) {
+          drawerAbortController.abort();
+          drawerAbortController = null;
         }
         if (streamController) {
           streamController.abort();
@@ -1629,6 +2110,9 @@ if (typeof document !== 'undefined') {
       return {
         hostPort,
         initialLoaded,
+        serverOffline,
+        reconnecting,
+        reconnectServer,
         works,
         queue,
         stats,
@@ -1696,6 +2180,7 @@ if (typeof document !== 'undefined') {
         drawerError,
         drawerWorkId,
         drawerDetail,
+        drawerTitle,
         drawerTab,
         videoRef,
         currentTime,
@@ -1725,6 +2210,7 @@ if (typeof document !== 'undefined') {
         onVideoTimeUpdate,
         onVideoError,
         openWorkDrawer,
+        retryOpenDrawer,
         closeDrawer,
         startEditTitle,
         saveTitle,
@@ -1736,6 +2222,7 @@ if (typeof document !== 'undefined') {
         saveEditNote,
         deleteNote,
         settingsOpen,
+        savingSettings,
         settingsForm,
         whisperModelOptions,
         testResults,

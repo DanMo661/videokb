@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.1 (2026-12-30)
+
+Patch release focused on Web UI offline/disconnect resilience, URL hash & drawer state synchronization, concurrency safety, and HTML cache correctness.
+
+### Fixed
+- **Offline Banner & Friendly Network Errors**: Added automatic backend disconnect detection (`serverOffline` banner with one-click `重新连接` and 4s self-healing recovery) plus `formatRequestError()` translating raw browser network errors (`Failed to fetch`, `NetworkError`, `network error`, `terminated`) into actionable messages.
+- **Drawer Title, Retry & URL Hash Sync**: Replaced hardcoded `载入中…` fallback with computed `drawerTitle` (falls back to cached title or `加载失败`), added a `重新加载` button inside drawer errors (preserving original seek target without unintended autoplay), synced `#work=<id>` / `#work=<id>&t=<sec>` via `history.replaceState` before fetch and on seek, and cleaned up any valid work hash format on drawer close / browser Back.
+- **Concurrency, SSE & Fetch Hardening**: Added `safeJson()`, `resp.ok` validation across all Web UI and `annotate.html` fetches (preventing false-success toasts on failed delete/retry), cross-work saving-flag isolation and stale mutation guards, `AbortController` drawer cancellation, SSE `CLOSED` reconnect loop cooldown, mid-stream truncated EOF detection (`sawDone`), and `Cache-Control: no-cache` headers on `/` and `/static/annotate.html`.
+- **404 Error Messages & Tests**: Added localized `"message"` fields to 404 responses on `/api/retry/{id}`, `/api/delete/{id}`, and `/api/eval/annotations/{qid}`, and added `tests/test_v10_ui_resilience.py` with full Node.js runtime state simulations.
+
 ## v1.0.0 (2026-12-30)
 
 First stable open-source release of **VideoKB**, consolidating the full v0.2–v0.5 local-first architecture with production packaging, bilingual documentation, an interactive zero-install web demo, CI automation, and container/Windows installers.

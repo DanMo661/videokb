@@ -98,6 +98,19 @@ tailwind.config = {
   <main class="lg:ml-56">
     <div class="max-w-[1160px] px-6 lg:px-9 py-8">
 
+      <!-- 服务离线提示条 -->
+      <div v-if="serverOffline" role="alert"
+        class="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-2 h-2 rounded-full bg-danger shrink-0"></span>
+          <span>无法连接到本地服务（{{ hostPort }}），请确认 VideoKB 后端正在运行（若更换了端口请访问新地址）。</span>
+        </div>
+        <button type="button" :disabled="reconnecting" @click="reconnectServer()"
+          class="shrink-0 rounded-lg border border-amber-300 bg-card text-fg px-3 h-7 text-xs font-medium hover:bg-amber-100 active:translate-y-px transition-colors cursor-pointer disabled:opacity-50">
+          {{ reconnecting ? '连接中…' : '重新连接' }}
+        </button>
+      </div>
+
       <!-- 页头 + 统计带 -->
       <div class="flex flex-wrap items-end justify-between gap-3 mb-6">
         <div>
@@ -336,7 +349,7 @@ tailwind.config = {
                             {{ evidenceLabel(ev) }}
                           </span>
                         </div>
-                        <div class="text-mutefg mt-0.5 line-clamp-2">{{ h.text.slice(0, 140) }}</div>
+                        <div class="text-mutefg mt-0.5 line-clamp-2">{{ (h.text || '').slice(0, 140) }}</div>
                       </div>
                     </button>
                   </div>
@@ -542,7 +555,7 @@ tailwind.config = {
               </div>
               <div v-else class="flex items-center gap-2">
                 <h2 class="text-base font-semibold tracking-tight truncate">
-                  {{ drawerDetail ? (drawerDetail.work.title || '（未命名）') : '载入中…' }}
+                  {{ drawerTitle }}
                 </h2>
                 <button v-if="drawerDetail" type="button" @click="startEditTitle()" title="编辑标题"
                   class="rounded-md border border-line px-2 py-0.5 text-xs text-mutefg hover:text-fg hover:bg-canvas active:translate-y-px cursor-pointer shrink-0">
@@ -586,8 +599,12 @@ tailwind.config = {
               <div class="h-4 rounded bg-canvas border border-line w-2/3"></div>
               <div class="h-4 rounded bg-canvas border border-line w-1/2"></div>
             </div>
-            <div v-else-if="drawerError" class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-danger">
-              {{ drawerError }}
+            <div v-else-if="drawerError" class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-danger flex flex-wrap items-center justify-between gap-3">
+              <span class="min-w-0 break-words">{{ drawerError }}</span>
+              <button type="button" @click="retryOpenDrawer()"
+                class="shrink-0 rounded-lg border border-red-300 bg-card text-fg px-3 h-8 text-xs font-medium hover:bg-red-100 active:translate-y-px transition-colors cursor-pointer">
+                重新加载
+              </button>
             </div>
             <div v-else-if="drawerDetail" class="grid lg:grid-cols-12 gap-6 items-start">
               <!-- 左栏：播放器 / 优雅降级视图 + 摘要 -->
@@ -998,7 +1015,7 @@ tailwind.config = {
 
       <div class="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-line bg-card shrink-0">
         <button type="button" @click="closeSettings()" class="rounded-lg border border-line px-4 h-9 text-sm font-medium hover:bg-canvas active:translate-y-px cursor-pointer">取消</button>
-        <button type="button" @click="saveSettingsForm()" class="rounded-lg bg-accent text-white px-4 h-9 text-sm font-medium hover:bg-blue-700 active:translate-y-px cursor-pointer">保存设置</button>
+        <button type="button" :disabled="savingSettings" @click="saveSettingsForm()" class="rounded-lg bg-accent text-white px-4 h-9 text-sm font-medium hover:bg-blue-700 active:translate-y-px cursor-pointer disabled:opacity-50">{{ savingSettings ? '保存中…' : '保存设置' }}</button>
       </div>
     </div>
   </div>
