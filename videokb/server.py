@@ -1,29 +1,32 @@
 """VideoKB local web app: link submit, inbox, QA, settings, log viewer, eval annotation."""
 from __future__ import annotations
 
+import asyncio
 import calendar
 import json
 import logging
 import math
+import queue
 import re
 import shutil
 import sqlite3
 import sys
 import threading
 import time
+import uuid
 import webbrowser
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, File, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, StrictInt
 
 from . import __version__, config, embedder, ingest, llm, media_links, retrieve
-from .db import connect
-from .ffmpeg import VIDEO_EXTS
+from .db import connect, sync_fts_for_work, touch
+from .ffmpeg import MEDIA_EXTS, is_audio_file, needs_480p_transcode
 from .logging_setup import get_log_path, setup_logging
 from .pipeline import HIGH as PRIORITY_HIGH
 from .pipeline import LOW as PRIORITY_LOW
@@ -66,6 +69,58 @@ _VIDEO_MIME_TYPES: dict[str, str] = {
     ".flv": "video/x-flv",
     ".ts": "video/mp2t",
 }
+_AUDIO_MIME_TYPES: dict[str, str] = {
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".wav": "audio/wav",
+    ".flac": "audio/flac",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".aac": "audio/aac",
+}
+_MEDIA_MIME_TYPES: dict[str, str] = {**_VIDEO_MIME_TYPES, **_AUDIO_MIME_TYPES}
+
+MAX_UPLOAD_BYTES = 500 * 1024 * 1024
+_WIN_RESERVED = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
+
+
+def _safe_upload_stem(filename: str) -> str:
+    stem = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", Path(filename).stem).strip().rstrip("._ ")
+    stem = stem[:100].rstrip("._ ")
+    if not stem:
+        stem = "upload"
+    if stem.split(".", 1)[0].upper() in _WIN_RESERVED:
+        stem = f"_{stem}"
+    return stem
+
+
+def _heal_vision_sql(vision_mode: str) -> str | None:
+    if vision_mode == "local_ocr":
+        return None
+    if vision_mode == "vlm_all":
+        return "EXISTS(SELECT 1 FROM keyframes k WHERE k.work_id=w.id AND k.visual_desc='')"
+    return (
+        "(EXISTS(SELECT 1 FROM keyframes k WHERE k.work_id=w.id) "
+        "AND NOT EXISTS(SELECT 1 FROM keyframes k WHERE k.work_id=w.id AND k.visual_desc!=''))"
+    )
+
+
+def _heal_where_sql(vision_ok: bool, vision_mode: str, text_ok: bool) -> str | None:
+    conds = []
+    if vision_ok:
+        v_sql = _heal_vision_sql(vision_mode)
+        if v_sql:
+            conds.append(v_sql)
+    if text_ok:
+        conds.append(
+            "(EXISTS(SELECT 1 FROM segments s WHERE s.work_id=w.id) "
+            "AND NOT EXISTS(SELECT 1 FROM notes n WHERE n.work_id=w.id))"
+        )
+    return " OR ".join(conds) if conds else None
 
 
 def _title_from_context(pre: str) -> str:
@@ -93,6 +148,9 @@ def _process_work(work_id: int) -> str:
     return ingest.process(
         work_id,
         log=lambda m, _w=work_id: logger.info("[work %s] %s", _w, m),
+        progress_cb=lambda stage, detail="", percent=None, _w=work_id: pipeline.update_progress(
+            _w, stage, detail, percent
+        ),
     )
 
 
@@ -105,23 +163,18 @@ def _resume_pending() -> None:
     if _resume_stop.wait(2.0):
         return
     try:
+        cfg = config.load_settings()
+        vision_mode = cfg.get("vision_mode", "hybrid")
         with closing(connect()) as conn:
             rows = conn.execute(
                 "SELECT id FROM works WHERE status IN "
                 "('new','transcribed','keyed','visioned','chunked') ORDER BY id"
             ).fetchall()
             now = time.time()
-            vision_ok = llm.is_vision_configured()
-            text_ok = llm.is_text_configured()
-            if vision_ok or text_ok:
-                conds = []
-                if vision_ok:
-                    conds.append(
-                        "EXISTS(SELECT 1 FROM keyframes k WHERE k.work_id=w.id AND k.visual_desc='')"
-                    )
-                if text_ok:
-                    conds.append("NOT EXISTS(SELECT 1 FROM notes n WHERE n.work_id=w.id)")
-                where_heal = " OR ".join(conds)
+            vision_ok = llm.is_vision_configured(cfg)
+            text_ok = llm.is_text_configured(cfg)
+            where_heal = _heal_where_sql(vision_ok, vision_mode, text_ok)
+            if where_heal:
                 for r in conn.execute(
                     f"SELECT w.id, w.updated_at FROM works w WHERE w.status='done' AND ({where_heal}) "
                     "ORDER BY w.id"
@@ -154,6 +207,7 @@ async def lifespan(_app: FastAPI):
         yield
     finally:
         _resume_stop.set()
+        pipeline.wake_subscribers()
         pipeline.stop(wait=False)
 
 
@@ -185,6 +239,14 @@ class SearchBody(BaseModel):
 class TestSettingsBody(BaseModel):
     kind: str = "text"
     overrides: dict[str, Any] | None = None
+
+
+class StorageCleanupBody(BaseModel):
+    action: str
+
+
+class _UploadTooLargeError(Exception):
+    pass
 
 
 def _eval_dir() -> Path:
@@ -330,8 +392,140 @@ def api_process_inbox():
     return {
         "ok": True,
         "queued": len(ids),
-        "message": f"新入库 {len(ids)} 个视频" if ids else "inbox 里没有新视频",
+        "message": f"新入库 {len(ids)} 个媒体" if ids else "inbox 里没有新媒体",
     }
+
+
+@app.post("/api/upload")
+def api_upload(
+    files: Annotated[list[UploadFile], File()] = [],  # noqa: B006
+    file: Annotated[list[UploadFile], File()] = [],  # noqa: B006
+):
+    uploads = [*(files or []), *(file or [])]
+    if not uploads:
+        return JSONResponse({"ok": False, "message": "请选择要上传的媒体文件"}, status_code=400)
+
+    max_bytes = MAX_UPLOAD_BYTES
+    uploads_dir = config.get_path("SOURCES_DIR") / "uploads"
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+
+    staged: list[tuple[Path, Path, str]] = []
+    committed_parts: set[Path] = set()
+    committed_files: list[Path] = []
+
+    def _cleanup_parts() -> None:
+        for part_p, _dest_p, _stem in staged:
+            if part_p not in committed_parts:
+                part_p.unlink(missing_ok=True)
+
+    try:
+        # Phase 1: validate all names/extensions and stream every file to .part
+        validated: list[tuple[UploadFile, str, str, str]] = []
+        for up in uploads:
+            raw_name = (up.filename or "").strip()
+            safe_name = Path(raw_name).name
+            if (
+                not safe_name
+                or safe_name in (".", "..")
+                or "\x00" in raw_name
+                or ":" in raw_name
+                or "/" in raw_name
+                or "\\" in raw_name
+            ):
+                return JSONResponse(
+                    {"ok": False, "message": f"非法文件名: {raw_name or '(空)'}"},
+                    status_code=400,
+                )
+            ext = Path(safe_name).suffix.lower()
+            if ext not in MEDIA_EXTS:
+                return JSONResponse(
+                    {"ok": False, "message": f"不支持的媒体格式: {safe_name}"},
+                    status_code=400,
+                )
+            clean_stem = _safe_upload_stem(safe_name)
+            validated.append((up, safe_name, clean_stem, ext))
+
+        chunk_read = min(1 << 20, max_bytes + 1)
+        reserved_dests: set[Path] = set()
+        for up, safe_name, clean_stem, ext in validated:
+            dest = uploads_dir / f"{clean_stem}{ext}"
+            if dest.exists() or dest in reserved_dests:
+                dest = uploads_dir / f"{clean_stem}_{uuid.uuid4().hex[:8]}{ext}"
+            reserved_dests.add(dest)
+            part = uploads_dir / f".{clean_stem[:40]}.{uuid.uuid4().hex[:8]}.part"
+            staged.append((part, dest, clean_stem))
+            total_bytes = 0
+            try:
+                with open(part, "wb") as out_f:
+                    while True:
+                        chunk = up.file.read(chunk_read)
+                        if not chunk:
+                            break
+                        total_bytes += len(chunk)
+                        if total_bytes > max_bytes:
+                            raise _UploadTooLargeError()
+                        out_f.write(chunk)
+                if total_bytes == 0:
+                    _cleanup_parts()
+                    return JSONResponse(
+                        {"ok": False, "message": f"上传文件为空: {safe_name}"},
+                        status_code=400,
+                    )
+            except _UploadTooLargeError:
+                _cleanup_parts()
+                limit_mb = max(1, round(max_bytes / (1024 * 1024)))
+                return JSONResponse(
+                    {"ok": False, "message": f"文件 {safe_name} 超出单文件 {limit_mb} MB 上限"},
+                    status_code=413,
+                )
+            except OSError as exc:
+                _cleanup_parts()
+                return JSONResponse(
+                    {"ok": False, "message": f"写入上传文件失败 ({safe_name}): {exc}"},
+                    status_code=400,
+                )
+
+        # Phase 2: atomic commit (rename all .part -> final, then register & enqueue)
+        try:
+            for part_p, dest_p, _clean_stem in staged:
+                part_p.replace(dest_p)
+                committed_parts.add(part_p)
+                committed_files.append(dest_p)
+        except OSError as exc:
+            _cleanup_parts()
+            for cf in committed_files:
+                cf.unlink(missing_ok=True)
+            return JSONResponse(
+                {"ok": False, "message": f"保存上传文件失败: {exc}"},
+                status_code=400,
+            )
+
+        queued_ids: list[int] = []
+        skipped = 0
+        for (_part_p, dest_p, clean_stem) in staged:
+            ids = ingest.add(str(dest_p), title=clean_stem)
+            if not ids:
+                dest_p.unlink(missing_ok=True)
+                skipped += 1
+            else:
+                queued_ids.extend(ids)
+
+        for wid in queued_ids:
+            pipeline.enqueue(wid, priority=PRIORITY_HIGH)
+        logger.info("上传媒体：入队 %d，去重跳过 %d", len(queued_ids), skipped)
+        return {
+            "ok": True,
+            "queued": len(queued_ids),
+            "work_ids": queued_ids,
+            "skipped": skipped,
+        }
+    finally:
+        _cleanup_parts()
+        for up in uploads:
+            try:
+                up.file.close()
+            except OSError as exc:
+                logger.debug("关闭上传句柄忽略异常: %s", exc)
 
 
 @app.post("/api/retry/{work_id}")
@@ -352,6 +546,7 @@ def api_delete(work_id: int):
         conn.execute("DELETE FROM works WHERE id=?", (work_id,))
         for tbl in ("chunks", "segments", "keyframes", "notes"):
             conn.execute(f"DELETE FROM {tbl} WHERE work_id=?", (work_id,))
+        sync_fts_for_work(conn, work_id, commit=False)
         conn.commit()
     sources_dir = config.get_path("SOURCES_DIR").resolve()
     if w["file_path"]:
@@ -501,6 +696,7 @@ def _build_work_detail(conn, work_id: int) -> dict[str, Any] | None:
         "status": w["status"],
         "error": w["error"],
         "has_local_media": has_local,
+        "is_audio": bool(w["file_path"] and is_audio_file(w["file_path"])),
         "summary": parsed_summary,
         "created_at": w["created_at"],
         "updated_at": w["updated_at"],
@@ -574,8 +770,223 @@ def api_asset(work_id: int, filename: str):
     return FileResponse(target, media_type=media_type)
 
 
+def _queue_snapshot_with_db(snap: dict[str, Any] | None = None) -> dict[str, Any]:
+    s = snap if snap is not None else pipeline.snapshot()
+    cfg = config.load_settings()
+    vision_mode = cfg.get("vision_mode", "hybrid")
+    with closing(connect()) as conn:
+        pending = conn.execute(
+            "SELECT COUNT(*) FROM works WHERE status IN "
+            "('new','transcribed','keyed','visioned','chunked')"
+        ).fetchone()[0]
+        done_total = conn.execute(
+            "SELECT COUNT(*) FROM works WHERE status='done'"
+        ).fetchone()[0]
+        cur = s.get("current")
+        cur_is_pending = bool(cur) and bool(
+            conn.execute("SELECT 1 FROM works WHERE id=? AND status!='done'", (cur,)).fetchone()
+        )
+        vision_ok = llm.is_vision_configured(cfg)
+        text_ok = llm.is_text_configured(cfg)
+        where_heal = _heal_where_sql(vision_ok, vision_mode, text_ok)
+        backfilling = 0
+        if where_heal:
+            backfilling = conn.execute(
+                f"SELECT COUNT(*) FROM works w WHERE w.status='done' AND ({where_heal})"
+            ).fetchone()[0]
+    return {
+        "waiting": max(pending - (1 if cur_is_pending else 0), 0),
+        "current": cur,
+        "done": done_total,
+        "failed": s.get("failed", pipeline.failed_count),
+        "backfilling": backfilling,
+        "progress": s.get("progress"),
+    }
+
+
+@app.get("/api/events")
+async def api_events(request: Request):
+    """Realtime SSE stream pushing pipeline status and fine-grained progress updates."""
+    loop = asyncio.get_running_loop()
+    notify = asyncio.Event()
+    sub_q = pipeline.subscribe(lambda: loop.call_soon_threadsafe(notify.set))
+
+    async def event_stream():
+        try:
+            init_snap = await asyncio.to_thread(_queue_snapshot_with_db)
+            init_payload = json.dumps(init_snap, ensure_ascii=False)
+            yield f"event: status\ndata: {init_payload}\n\n"
+            last_ping = time.monotonic()
+            while not _resume_stop.is_set():
+                if await request.is_disconnected():
+                    break
+                emitted = False
+                while not _resume_stop.is_set():
+                    try:
+                        ev = sub_q.get_nowait()
+                    except queue.Empty:
+                        break
+                    emitted = True
+                    if ev["event"] == "status":
+                        payload_obj = await asyncio.to_thread(_queue_snapshot_with_db, ev["data"])
+                    else:
+                        payload_obj = ev["data"]
+                    payload = json.dumps(payload_obj, ensure_ascii=False)
+                    yield f"event: {ev['event']}\ndata: {payload}\n\n"
+                if emitted:
+                    last_ping = time.monotonic()
+                    continue
+                notify.clear()
+                if _resume_stop.is_set():
+                    break
+                if not sub_q.empty():
+                    continue
+                now = time.monotonic()
+                if now - last_ping >= 15.0:
+                    last_ping = now
+                    yield ": heartbeat\n\n"
+                try:
+                    await asyncio.wait_for(notify.wait(), timeout=1.0)
+                except TimeoutError:
+                    pass
+        finally:
+            pipeline.unsubscribe(sub_q)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _dir_stats(dir_path: Path) -> dict[str, int]:
+    if not dir_path.is_dir():
+        return {"bytes": 0, "files": 0}
+    total_bytes = 0
+    total_files = 0
+    for p in dir_path.rglob("*"):
+        if p.is_file():
+            try:
+                total_bytes += p.stat().st_size
+                total_files += 1
+            except OSError:
+                pass
+    return {"bytes": total_bytes, "files": total_files}
+
+
+def _reclaimable_sources(
+    conn: sqlite3.Connection,
+) -> tuple[list[tuple[int, Path, int]], list[tuple[int, Path, int]]]:
+    """Return (deletable_url_sources, compressible_videos) strictly inside SOURCES_DIR."""
+    sources_dir = config.get_path("SOURCES_DIR").resolve()
+    cur_wid = pipeline.current
+    rows = conn.execute(
+        "SELECT id, source_type, source_ref, file_path FROM works WHERE status='done' "
+        "AND file_path IS NOT NULL AND file_path != '' ORDER BY id"
+    ).fetchall()
+    deletable: list[tuple[int, Path, int]] = []
+    compressible: list[tuple[int, Path, int]] = []
+    for r in rows:
+        wid = int(r["id"])
+        if cur_wid == wid:
+            continue
+        try:
+            p = Path(r["file_path"]).expanduser().resolve()
+        except OSError:
+            continue
+        if not p.is_relative_to(sources_dir) or not p.is_file():
+            continue
+        try:
+            sz = p.stat().st_size
+        except OSError:
+            continue
+        ref = str(r["source_ref"] or "").strip().lower()
+        if r["source_type"] == "url" and ref.startswith(("http://", "https://")):
+            deletable.append((wid, p, sz))
+        if needs_480p_transcode(p):
+            compressible.append((wid, p, sz))
+    return deletable, compressible
+
+
+@app.get("/api/storage")
+def api_storage():
+    sources_dir = config.get_path("SOURCES_DIR")
+    assets_dir = config.get_path("ASSETS_DIR")
+    models_dir = config.get_path("MODELS_DIR")
+    db_path = config.get_path("DB_PATH")
+    db_bytes = 0
+    db_files = 0
+    for p in (db_path, Path(str(db_path) + "-wal"), Path(str(db_path) + "-shm")):
+        if p.is_file():
+            try:
+                db_bytes += p.stat().st_size
+                db_files += 1
+            except OSError:
+                pass
+    with closing(connect()) as conn:
+        deletable, compressible = _reclaimable_sources(conn)
+    deletable_info = {"count": len(deletable), "bytes": sum(item[2] for item in deletable)}
+    compressible_info = {"count": len(compressible), "bytes": sum(item[2] for item in compressible)}
+    return {
+        "ok": True,
+        "sources": _dir_stats(sources_dir),
+        "assets": _dir_stats(assets_dir),
+        "db": {"bytes": db_bytes, "files": db_files},
+        "models": _dir_stats(models_dir),
+        "reclaimable": deletable_info,
+        "deletable_sources": deletable_info,
+        "compressible_videos": compressible_info,
+    }
+
+
+@app.post("/api/storage/cleanup")
+def api_storage_cleanup(body: StorageCleanupBody):
+    action = (body.action or "").strip()
+    if action not in ("delete_sources", "compress_480p"):
+        return JSONResponse(
+            {"ok": False, "message": "action 必须是 delete_sources 或 compress_480p"},
+            status_code=400,
+        )
+    sources_dir = config.get_path("SOURCES_DIR").resolve()
+    processed = 0
+    freed_bytes = 0
+    with closing(connect()) as conn:
+        deletable, compressible = _reclaimable_sources(conn)
+        targets = deletable if action == "delete_sources" else compressible
+        for wid, p, old_size in targets:
+            if pipeline.current == wid or not p.is_file():
+                continue
+            if action == "delete_sources":
+                try:
+                    p.unlink(missing_ok=True)
+                    work_sub = sources_dir / f"{wid:04d}"
+                    if p.parent == work_sub and work_sub.is_dir() and not any(work_sub.iterdir()):
+                        work_sub.rmdir()
+                    touch(conn, wid, file_path=None, size_bytes=0)
+                    processed += 1
+                    freed_bytes += old_size
+                except OSError as exc:
+                    logger.warning("清理受管源文件失败 work=%s: %s", wid, exc)
+            else:
+                try:
+                    res = ingest.apply_media_retention(conn, wid, retention="compress_480p")
+                    if res.get("changed"):
+                        processed += 1
+                        freed_bytes += int(res.get("freed_bytes", 0))
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("转码 480p 失败 work=%s: %s", wid, exc)
+    return {
+        "ok": True,
+        "action": action,
+        "processed": processed,
+        "freed_bytes": freed_bytes,
+    }
+
+
 @app.get("/api/works")
 def api_works():
+    cfg = config.load_settings()
+    vision_mode = cfg.get("vision_mode", "hybrid")
     conn = connect()
     try:
         rows = conn.execute(
@@ -593,24 +1004,19 @@ def api_works():
         done_total = conn.execute(
             "SELECT COUNT(*) FROM works WHERE status='done'"
         ).fetchone()[0]
-        cur = pipeline.current
+        snap = pipeline.snapshot()
+        cur = snap["current"]
         cur_is_pending = bool(cur) and bool(conn.execute(
             "SELECT 1 FROM works WHERE id=? AND status!='done'", (cur,)
         ).fetchone())
 
-        vision_ok = llm.is_vision_configured()
-        text_ok = llm.is_text_configured()
+        vision_ok = llm.is_vision_configured(cfg)
+        text_ok = llm.is_text_configured(cfg)
+        where_heal = _heal_where_sql(vision_ok, vision_mode, text_ok)
         backfilling = 0
-        if vision_ok or text_ok:
-            conds = []
-            if vision_ok:
-                conds.append(
-                    "EXISTS(SELECT 1 FROM keyframes k WHERE k.work_id=w.id AND k.visual_desc='')"
-                )
-            if text_ok:
-                conds.append("NOT EXISTS(SELECT 1 FROM notes n WHERE n.work_id=w.id)")
+        if where_heal:
             backfilling = conn.execute(
-                f"SELECT COUNT(*) FROM works w WHERE w.status='done' AND ({' OR '.join(conds)})"
+                f"SELECT COUNT(*) FROM works w WHERE w.status='done' AND ({where_heal})"
             ).fetchone()[0]
 
         works_out = []
@@ -632,6 +1038,7 @@ def api_works():
                 "has_local_media": media_links.has_local_media(
                     r["source_type"], r["file_path"]
                 ),
+                "is_audio": bool(r["file_path"] and is_audio_file(r["file_path"])),
                 "created_at": r["created_at"],
             })
 
@@ -643,6 +1050,7 @@ def api_works():
                 "done": done_total,
                 "failed": pipeline.failed_count,
                 "backfilling": backfilling,
+                "progress": snap.get("progress"),
             },
         }
     finally:
@@ -762,6 +1170,7 @@ def api_create_note(work_id: int, body: dict[str, Any]):
                     (work_id, next_idx, t_s, point, detail, emb),
                 )
                 note_id = int(cur.lastrowid)
+                sync_fts_for_work(conn, work_id, commit=False)
                 conn.commit()
                 break
             except sqlite3.IntegrityError:
@@ -829,6 +1238,7 @@ def api_update_note(note_id: int, body: dict[str, Any]):
             "UPDATE notes SET point=?, detail=?, t_s=?, embedding=? WHERE id=?",
             (final_point, final_detail, final_t_s, emb, note_id),
         )
+        sync_fts_for_work(conn, row["work_id"], commit=False)
         conn.commit()
         return {
             "ok": True,
@@ -851,10 +1261,12 @@ def api_update_note(note_id: int, body: dict[str, Any]):
 def api_delete_note(note_id: int):
     conn = connect()
     try:
-        cur = conn.execute("DELETE FROM notes WHERE id=?", (note_id,))
-        conn.commit()
-        if cur.rowcount == 0:
+        row = conn.execute("SELECT work_id FROM notes WHERE id=?", (note_id,)).fetchone()
+        if not row:
             return JSONResponse({"ok": False, "message": "知识卡片不存在"}, status_code=404)
+        conn.execute("DELETE FROM notes WHERE id=?", (note_id,))
+        sync_fts_for_work(conn, int(row["work_id"]), commit=False)
+        conn.commit()
         return {"ok": True}
     finally:
         conn.close()
@@ -1004,14 +1416,14 @@ def api_media(work_id: int, request: Request):
     if not p.is_file():
         return JSONResponse({"ok": False, "message": "源文件不在本机"}, status_code=404)
     ext = p.suffix.lower()
-    if ext not in VIDEO_EXTS:
+    if ext not in MEDIA_EXTS:
         return JSONResponse({"ok": False, "message": "非法的媒体文件类型"}, status_code=403)
     if w["source_type"] != "file":
         sources_dir = config.get_path("SOURCES_DIR").resolve()
         if not p.is_relative_to(sources_dir):
             return JSONResponse({"ok": False, "message": "禁止访问受管目录之外的路径"}, status_code=403)
 
-    media_type = _VIDEO_MIME_TYPES.get(ext, "video/mp4")
+    media_type = _MEDIA_MIME_TYPES.get(ext, "application/octet-stream")
     size = p.stat().st_size
     rng = request.headers.get("range")
     if rng is not None:
@@ -1244,6 +1656,23 @@ def _static_dir() -> Path:
     return (Path(__file__).resolve().parent / "static").resolve()
 
 
+_FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+    '<rect width="32" height="32" rx="8" fill="#2563EB"/>'
+    '<path d="M12 9.2v13.6c0 .8.9 1.3 1.6.9l10.6-6.8c.6-.4.6-1.4 0-1.8L13.6 8.3c-.7-.4-1.6.1-1.6.9z" fill="#fff"/>'
+    '</svg>'
+)
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return Response(
+        content=_FAVICON_SVG,
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @app.get("/")
 def index():
     return FileResponse(
@@ -1332,7 +1761,21 @@ def main(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -
     if open_browser:
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
     import uvicorn
-    uvicorn.run(app, host=clean_host, port=port, log_level="warning")
+
+    class _GracefulServer(uvicorn.Server):
+        def handle_exit(self, sig: int, frame: Any) -> None:
+            _resume_stop.set()
+            pipeline.wake_subscribers()
+            super().handle_exit(sig, frame)
+
+    uv_cfg = uvicorn.Config(
+        app,
+        host=clean_host,
+        port=port,
+        log_level="warning",
+        timeout_graceful_shutdown=3,
+    )
+    _GracefulServer(uv_cfg).run()
 
 
 if __name__ == "__main__":

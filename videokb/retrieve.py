@@ -1,22 +1,251 @@
-"""Hybrid retrieval (vector cosine + Chinese lexical) and grounded QA."""
+"""Hybrid retrieval: in-memory NumPy matrix cache + SQLite FTS5 BM25 + RRF fusion."""
 from __future__ import annotations
 
 import json
 import logging
 import re
 import sqlite3
+import threading
 from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 
-from . import embedder, llm, media_links
-from .db import connect
+from . import embedder, fts, llm, media_links
+from .db import connect, ensure_fts_populated
 
 logger = logging.getLogger("videokb.retrieve")
 
+_RRF_K = 60.0
+_RRF_MAX = 2.0 / (_RRF_K + 1.0)
+_OUTRO_RE = re.compile(r"三连|点赞|关注|收藏|下期|我们下期|下次见|拜拜|就到这里")
+
+
+@dataclass(frozen=True)
+class _MatrixBucket:
+    rowids: np.ndarray
+    work_ids: np.ndarray
+    matrix: np.ndarray
+
+
+@dataclass(frozen=True)
+class _CachedTableMatrix:
+    signature: tuple[Any, ...]
+    buckets: dict[int, _MatrixBucket]
+
+
+_cache_lock = threading.Lock()
+_file_matrix_cache: dict[tuple[str, str], _CachedTableMatrix] = {}
+_fts_ready_cache: dict[tuple[str, str], tuple[tuple[Any, ...], bool]] = {}
+
+
+def invalidate_cache(db_path: Path | str | None = None) -> None:
+    """Explicitly invalidate cached embedding matrices & FTS readiness (all or specific DB path)."""
+    with _cache_lock:
+        if db_path is None:
+            _file_matrix_cache.clear()
+            _fts_ready_cache.clear()
+        else:
+            key_path = str(Path(db_path).resolve())
+            for k in [k for k in _file_matrix_cache if k[0] == key_path]:
+                _file_matrix_cache.pop(k, None)
+            for k in [k for k in _fts_ready_cache if k[0] == key_path]:
+                _fts_ready_cache.pop(k, None)
+
+
+def _db_file_path(conn: sqlite3.Connection) -> str:
+    try:
+        for row in conn.execute("PRAGMA database_list").fetchall():
+            if row[1] == "main":
+                return str(row[2] or "")
+    except sqlite3.Error:
+        pass
+    return ""
+
+
+def _stat_sig(path_str: str) -> tuple[int, int]:
+    if not path_str:
+        return (0, 0)
+    try:
+        st = Path(path_str).stat()
+        return (int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        return (0, 0)
+
+
+def _table_signature(conn: sqlite3.Connection, db_file: str, table_name: str) -> tuple[Any, ...]:
+    data_ver = conn.execute("PRAGMA data_version").fetchone()[0]
+    row_count, max_rid = conn.execute(
+        f"SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM {table_name}"
+    ).fetchone()
+    if db_file:
+        db_stat = _stat_sig(db_file)
+        wal_stat = _stat_sig(db_file + "-wal")
+        return (data_ver, db_stat, wal_stat, row_count, max_rid)
+    return (data_ver, conn.total_changes, row_count, max_rid)
+
+
+def _build_table_matrix(conn: sqlite3.Connection, table_name: str) -> dict[int, _MatrixBucket]:
+    rows = conn.execute(
+        f"SELECT rowid, work_id, embedding FROM {table_name} "
+        "WHERE embedding IS NOT NULL ORDER BY rowid"
+    ).fetchall()
+    grouped: dict[int, tuple[list[int], list[int], list[np.ndarray]]] = {}
+    for rid, wid, blob in rows:
+        vec = embedder.from_blob(blob)
+        if vec is None or vec.ndim != 1 or vec.size == 0:
+            continue
+        dim = int(vec.shape[0])
+        bucket = grouped.get(dim)
+        if bucket is None:
+            bucket = ([], [], [])
+            grouped[dim] = bucket
+        bucket[0].append(int(rid))
+        bucket[1].append(int(wid))
+        bucket[2].append(np.array(vec, dtype=np.float32, copy=True))
+
+    buckets: dict[int, _MatrixBucket] = {}
+    for dim, (rids, wids, vecs) in grouped.items():
+        buckets[dim] = _MatrixBucket(
+            rowids=np.asarray(rids, dtype=np.int64),
+            work_ids=np.asarray(wids, dtype=np.int64),
+            matrix=np.vstack(vecs).astype(np.float32, copy=False),
+        )
+    return buckets
+
+
+def _get_table_matrix(conn: sqlite3.Connection, table_name: str) -> dict[int, _MatrixBucket]:
+    db_file = _db_file_path(conn)
+    if not db_file:
+        return _build_table_matrix(conn, table_name)
+    sig = _table_signature(conn, db_file, table_name)
+
+    with _cache_lock:
+        cached = _file_matrix_cache.get((db_file, table_name))
+        if cached is not None and cached.signature == sig:
+            return cached.buckets
+
+    buckets = _build_table_matrix(conn, table_name)
+    entry = _CachedTableMatrix(signature=sig, buckets=buckets)
+    with _cache_lock:
+        _file_matrix_cache[(db_file, table_name)] = entry
+    return buckets
+
+
+def _score_matrix(
+    buckets: dict[int, _MatrixBucket],
+    qvec: np.ndarray,
+    allowed_work_ids: set[int] | None,
+    *,
+    label: str,
+) -> tuple[dict[int, float], bool]:
+    """Batch matrix-vector dot product over matching-dimension vectors."""
+    qdim = int(qvec.shape[0])
+    mismatched = any(dim != qdim for dim in buckets)
+    if mismatched:
+        logger.warning(
+            "跳过维度不匹配的 %s 向量: stored=%s vs query=%s",
+            label,
+            [dim for dim in buckets if dim != qdim],
+            (qdim,),
+        )
+    bucket = buckets.get(qdim)
+    if bucket is None or bucket.rowids.size == 0:
+        return {}, mismatched
+
+    if allowed_work_ids is not None:
+        if not allowed_work_ids:
+            return {}, mismatched
+        mask = np.isin(bucket.work_ids, np.fromiter(allowed_work_ids, dtype=np.int64))
+        if not np.any(mask):
+            return {}, mismatched
+        rids = bucket.rowids[mask]
+        mat = bucket.matrix[mask]
+    else:
+        rids = bucket.rowids
+        mat = bucket.matrix
+
+    dots = mat @ qvec
+    return dict(zip(rids.tolist(), dots.tolist())), mismatched
+
+
+def _top_vec_rids(vec_scores: dict[int, float], limit: int) -> set[int]:
+    if len(vec_scores) <= limit:
+        return set(vec_scores.keys())
+    items = sorted(vec_scores.items(), key=lambda x: x[1], reverse=True)
+    return {rid for rid, _ in items[:limit]}
+
+
+def _fetch_work_meta(
+    conn: sqlite3.Connection,
+    allowed: set[int] | None,
+    statuses: tuple[str, ...],
+) -> dict[int, sqlite3.Row]:
+    wcols = _works_columns(conn)
+    has_media_cols = {"source_type", "file_path"} <= wcols
+    extra_cols = ", source_type, file_path" if has_media_cols else ""
+    placeholders = ",".join("?" for _ in statuses)
+    sql = f"SELECT id, title, source_ref, duration_s{extra_cols} FROM works WHERE status IN ({placeholders})"
+    params: list[Any] = list(statuses)
+    if allowed is not None:
+        sorted_ids = sorted(allowed)
+        id_ph = ",".join("?" for _ in sorted_ids)
+        sql += f" AND id IN ({id_ph})"
+        params.extend(sorted_ids)
+    return {int(r["id"]): r for r in conn.execute(sql, params).fetchall()}
+
+
+def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
+    return (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name=? AND type IN ('table','view')",
+            (name,),
+        ).fetchone()
+        is not None
+    )
+
+
+def _fts_is_ready(conn: sqlite3.Connection, src_table: str, fts_table: str) -> bool:
+    """Return True only if FTS table exists and holds populated rows matching source table.
+
+    Caches per (db_file, fts_table) keyed by file/wal stat + data_version + connection total_changes
+    so warm queries avoid redundant sqlite_master and COUNT(*) scans.
+    """
+    db_file = _db_file_path(conn)
+    if db_file:
+        data_ver = conn.execute("PRAGMA data_version").fetchone()[0]
+        sig = (data_ver, _stat_sig(db_file), _stat_sig(db_file + "-wal"), id(conn), conn.total_changes)
+        with _cache_lock:
+            cached = _fts_ready_cache.get((db_file, fts_table))
+            if cached is not None and cached[0] == sig:
+                return cached[1]
+    else:
+        sig = ()
+
+    ready = False
+    if _table_exists(conn, fts_table):
+        ensure_fts_populated(conn)
+        src_where = "WHERE text != ''" if src_table == "chunks" else ""
+        src_cnt = conn.execute(f"SELECT COUNT(*) FROM {src_table} {src_where}").fetchone()[0]
+        if src_cnt == 0:
+            ready = True
+        else:
+            fts_cnt = conn.execute(f"SELECT COUNT(*) FROM {fts_table}").fetchone()[0]
+            ready = fts_cnt >= src_cnt and fts_cnt > 0
+
+    if db_file:
+        # Re-read signature after ensure_fts_populated in case backfill mutated the DB
+        data_ver2 = conn.execute("PRAGMA data_version").fetchone()[0]
+        sig2 = (data_ver2, _stat_sig(db_file), _stat_sig(db_file + "-wal"), id(conn), conn.total_changes)
+        with _cache_lock:
+            _fts_ready_cache[(db_file, fts_table)] = (sig2, ready)
+    return ready
+
 
 def _grams(text: str) -> set[str]:
-    """中文 2/3-gram 集合（词法匹配与标题回声共用）。"""
+    """中文 2/3-gram 集合（词法匹配降级与标题回声共用）。"""
     grams: set[str] = set()
     for seq in re.findall(r"[\u4e00-\u9fff]+", text):
         for width in (2, 3):
@@ -25,7 +254,7 @@ def _grams(text: str) -> set[str]:
 
 
 def _lexical_score(question: str, text: str) -> float:
-    """Chinese 2/3-gram overlap scoring (works without external tokenizers)."""
+    """Chinese 2/3-gram + word overlap fallback (used when FTS5 table is absent)."""
     q = re.sub(r"\s+", "", question.lower())
     t = re.sub(r"\s+", "", text.lower())
     if not q or not t:
@@ -41,7 +270,68 @@ def _lexical_score(question: str, text: str) -> float:
     return score
 
 
-_OUTRO_RE = re.compile(r"三连|点赞|关注|收藏|下期|我们下期|下次见|拜拜|就到这里")
+def _fts_bm25_scores(
+    conn: sqlite3.Connection,
+    fts_table: str,
+    id_col: str,
+    question: str,
+    allowed_work_ids: set[int] | None,
+    limit: int = 200,
+) -> dict[int, float]:
+    """Query SQLite FTS5 using BM25(title*1.5, body*1.0), returning {row_id: positive_bm25}."""
+    match_expr = fts.build_fts_query(question)
+    if not match_expr:
+        return {}
+    sql = (
+        f"SELECT {id_col}, -bm25({fts_table}, 1.5, 1.0) AS score "
+        f"FROM {fts_table} WHERE {fts_table} MATCH ?"
+    )
+    params: list[Any] = [match_expr]
+    if allowed_work_ids is not None:
+        if not allowed_work_ids:
+            return {}
+        sorted_ids = sorted(allowed_work_ids)
+        placeholders = ",".join("?" for _ in sorted_ids)
+        sql += f" AND work_id IN ({placeholders})"
+        params.extend(sorted_ids)
+    sql += " ORDER BY score DESC LIMIT ?"
+    params.append(limit)
+    try:
+        rows = conn.execute(sql, params).fetchall()
+        return {int(r[0]): max(0.0, float(r[1])) for r in rows}
+    except sqlite3.OperationalError as exc:
+        logger.warning("FTS5 查询降级 (%s): %s", fts_table, exc)
+        return {}
+
+
+def _rank_map(scores: dict[int, float], *, positive_only: bool = True) -> dict[int, int]:
+    items = [(rid, s) for rid, s in scores.items() if (s > 0 if positive_only else True)]
+    items.sort(key=lambda x: x[1], reverse=True)
+    return {rid: rank for rank, (rid, _s) in enumerate(items, 1)}
+
+
+def _rrf_hybrid_score(
+    cos: float,
+    vec_rank: int | None,
+    lex_rank: int | None,
+    lex_cov: float,
+    *,
+    vec_weight: float = 1.0,
+    base_rrf: float = 0.25,
+    cov_weight: float = 0.28,
+) -> float:
+    """Combine RRF rank signal with cosine similarity & query term coverage.
+
+    Keeps score calibration compatible with existing OOC rejection thresholds
+    (chunks < 0.58, notes < 0.45) while strongly promoting bilingual exact+semantic hits.
+    """
+    rrf_raw = (1.0 / (_RRF_K + vec_rank) if vec_rank else 0.0) + (
+        1.0 / (_RRF_K + lex_rank) if lex_rank else 0.0
+    )
+    rrf_norm = rrf_raw / _RRF_MAX
+    cov = max(0.0, min(1.0, lex_cov))
+    rrf_gate = base_rrf + (1.0 - base_rrf) * cov
+    return vec_weight * max(0.0, cos) + 0.16 * rrf_norm * rrf_gate + cov_weight * cov
 
 
 def _works_columns(conn: sqlite3.Connection) -> set[str]:
@@ -116,39 +406,91 @@ def search(
         if allowed is not None and not allowed:
             return []
 
-        wcols = _works_columns(conn)
-        has_media_cols = {"source_type", "file_path"} <= wcols
-        extra_cols = ", w.source_type, w.file_path" if has_media_cols else ""
-        sql = (
-            f"SELECT c.*, w.title, w.source_ref, w.duration_s{extra_cols} "
-            "FROM chunks c JOIN works w ON w.id = c.work_id "
-            "WHERE w.status IN ('chunked','done') AND c.text != ''"
-        )
-        params: list[int] = []
-        if allowed is not None:
-            sorted_ids = sorted(allowed)
-            placeholders = ",".join("?" for _ in sorted_ids)
-            sql += f" AND w.id IN ({placeholders})"
-            params.extend(sorted_ids)
+        work_meta = _fetch_work_meta(conn, allowed, ("chunked", "done"))
+        if not work_meta:
+            return []
 
-        rows = conn.execute(sql, params).fetchall()
+        eligible_wids = set(work_meta.keys())
+        has_media_cols = {"source_type", "file_path"} <= _works_columns(conn)
+        q_terms = fts.extract_query_terms(question)
+
+        # 1. Vector scoring via in-memory NumPy matrix cache (zero blob deserialization)
+        vec_scores: dict[int, float] = {}
+        if use_vector:
+            qvec = embedder.embed([question], is_query=True)[0]
+            buckets = _get_table_matrix(conn, "chunks")
+            vec_scores, _ = _score_matrix(buckets, qvec, eligible_wids, label="chunk")
+
+        # 2. Lexical scoring via FTS5 BM25 (fallback to 2/3-gram if FTS table absent)
+        lex_scores: dict[int, float] = {}
+        use_fts = False
+        rows: list[sqlite3.Row] | None = None
+        if use_lexical:
+            if _fts_is_ready(conn, "chunks", "chunks_fts"):
+                raw_bm25 = _fts_bm25_scores(
+                    conn, "chunks_fts", "chunk_id", question, eligible_wids, limit=250
+                )
+                lex_scores = {rid: s for rid, s in raw_bm25.items() if s > 0}
+                use_fts = True
+            else:
+                sorted_wids = sorted(eligible_wids)
+                w_ph = ",".join("?" for _ in sorted_wids)
+                rows = conn.execute(
+                    "SELECT rowid AS _rid, work_id, start_s, end_s, asr_text, ocr_text, "
+                    "visual_text, text FROM chunks "
+                    f"WHERE work_id IN ({w_ph}) AND text != ''",
+                    sorted_wids,
+                ).fetchall()
+                for r in rows:
+                    w = work_meta.get(int(r["work_id"]))
+                    title = w["title"] if w else ""
+                    s = _lexical_score(question, f"{title}\n{r['text']}")
+                    if s > 0:
+                        lex_scores[int(r["_rid"])] = s
+
+        # Fetch chunk text columns ONLY for candidate rowids (never fetch embedding blobs)
+        if rows is None:
+            if use_vector:
+                vec_limit = max(250, top_k * 30)
+                cand_rids = _top_vec_rids(vec_scores, vec_limit) | set(lex_scores.keys())
+            else:
+                cand_rids = set(lex_scores.keys())
+            if not cand_rids:
+                return []
+            sorted_cands = sorted(cand_rids)
+            c_ph = ",".join("?" for _ in sorted_cands)
+            rows = conn.execute(
+                "SELECT rowid AS _rid, work_id, start_s, end_s, asr_text, ocr_text, "
+                "visual_text, text FROM chunks "
+                f"WHERE rowid IN ({c_ph}) AND text != ''",
+                sorted_cands,
+            ).fetchall()
+
         if not rows:
             return []
+
+        row_by_rid = {int(r["_rid"]): r for r in rows}
+        vec_scores = {rid: s for rid, s in vec_scores.items() if rid in row_by_rid}
+        lex_scores = {rid: s for rid, s in lex_scores.items() if rid in row_by_rid}
+
+        vec_ranks = _rank_map(vec_scores, positive_only=True) if use_vector else {}
+        lex_ranks = _rank_map(lex_scores, positive_only=True) if use_lexical else {}
 
         intro_cut: dict[int, float] = {}
         title_grams: dict[int, set[str]] = {}
 
-        def penalty(r) -> float:
+        def penalty(r: sqlite3.Row, w: sqlite3.Row) -> float:
             if not echo_prior:
                 return 1.0
-            dur = r["duration_s"] or 0
-            cut = intro_cut.setdefault(r["work_id"], max(30.0, min(90.0, 0.1 * dur)))
+            wid = int(r["work_id"])
+            dur = w["duration_s"] or 0
+            cut = intro_cut.setdefault(wid, max(30.0, min(90.0, 0.1 * dur)))
             p = 1.0
             if r["start_s"] <= cut:
                 p *= 0.85
             if dur > 0 and r["end_s"] >= dur - min(30.0, 0.1 * dur):
                 p *= 0.85
-            tg = title_grams.setdefault(r["work_id"], _grams(r["title"] or ""))
+            tg = title_grams.setdefault(wid, _grams(w["title"] or ""))
             if tg and r["text"]:
                 covered = sum(1 for g in tg if g in r["text"]) / len(tg)
                 if covered >= 0.7:
@@ -158,36 +500,59 @@ def search(
                 p *= 0.7
             return p
 
-        qvec = embedder.embed([question], is_query=True)[0] if use_vector else None
-        scored = []
-        warned_dim = False
-        for r in rows:
-            cvec = embedder.from_blob(r["embedding"])
-            if qvec is not None and cvec is not None and cvec.shape != qvec.shape:
-                if not warned_dim:
-                    logger.warning(
-                        "跳过维度不匹配的 chunk 向量: stored=%s vs query=%s",
-                        cvec.shape, qvec.shape,
-                    )
-                    warned_dim = True
-                cvec = None
-            cos = float(np.dot(qvec, cvec)) if qvec is not None and cvec is not None else -1.0
-            lex = _lexical_score(question, f"{r['title']}\n{r['text']}") if use_lexical else 0.0
-            if use_vector and use_lexical and cvec is not None:
-                score = cos + min(2.0, lex) * 0.6
+        scored: list[tuple[float, sqlite3.Row, sqlite3.Row]] = []
+        max_bm25 = max(lex_scores.values(), default=0.0) if use_fts else 1.0
+
+        for rid, r in row_by_rid.items():
+            w = work_meta.get(int(r["work_id"]))
+            if w is None:
+                continue
+            cos = vec_scores.get(rid)
+            if use_vector and cos is None:
+                # Skip rows without matching-dimension vector when vector retrieval is active
+                continue
+
+            if use_vector and use_lexical:
+                assert cos is not None
+                l_rank = lex_ranks.get(rid)
+                cov = (
+                    fts.lexical_coverage(q_terms, f"{w['title']}\n{r['text']}")
+                    if l_rank is not None
+                    else 0.0
+                )
+                score = _rrf_hybrid_score(
+                    cos,
+                    vec_ranks.get(rid),
+                    l_rank,
+                    cov,
+                    vec_weight=1.0,
+                    base_rrf=0.25,
+                    cov_weight=0.28,
+                )
             elif use_vector:
+                assert cos is not None
                 score = cos
             else:
-                score = lex
-            score *= penalty(r)
+                raw_lex = lex_scores.get(rid, 0.0)
+                if raw_lex <= 0:
+                    continue
+                if use_fts:
+                    cov = fts.lexical_coverage(q_terms, f"{w['title']}\n{r['text']}")
+                    norm_bm25 = raw_lex / max(1.0, max_bm25)
+                    score = 0.65 * norm_bm25 + 0.65 * cov
+                else:
+                    score = raw_lex
+
+            score *= penalty(r, w)
             if score <= 0:
                 continue
-            scored.append((score, r))
+            scored.append((score, r, w))
+
         scored.sort(key=lambda x: x[0], reverse=True)
 
         results: list[dict] = []
         per_work: dict[int, int] = {}
-        for score, r in scored:
+        for score, r, w in scored:
             wid = r["work_id"]
             if per_work_cap and per_work.get(wid, 0) >= per_work_cap:
                 continue
@@ -195,17 +560,17 @@ def search(
             results.append({
                 "score": round(score, 4),
                 "work_id": wid,
-                "title": r["title"],
+                "title": w["title"],
                 "start_s": r["start_s"],
                 "end_s": r["end_s"],
                 "text": r["text"],
-                "source_ref": r["source_ref"],
+                "source_ref": w["source_ref"],
                 "evidence_types": _evidence_types(r),
                 "external_url": media_links.timestamped_external_url(
-                    r["source_ref"], r["start_s"]
+                    w["source_ref"], r["start_s"]
                 ),
                 "has_local_media": (
-                    media_links.has_local_media(r["source_type"], r["file_path"])
+                    media_links.has_local_media(w["source_type"], w["file_path"])
                     if has_media_cols
                     else False
                 ),
@@ -230,7 +595,7 @@ def search_notes(
     work_ids: list[int] | None = None,
     tags: list[str] | None = None,
 ) -> list[dict]:
-    """知识卡片层检索（浓缩要点，两层架构的上层）。"""
+    """知识卡片层混合检索（矩阵余弦 + notes_fts BM25 + RRF），两层架构的上层。"""
     owns_conn = conn is None
     if owns_conn:
         conn = connect()
@@ -239,63 +604,127 @@ def search_notes(
         if allowed is not None and not allowed:
             return []
 
-        wcols = _works_columns(conn)
-        has_media_cols = {"source_type", "file_path"} <= wcols
-        extra_cols = ", w.source_type, w.file_path" if has_media_cols else ""
-        sql = (
-            f"SELECT n.work_id, n.t_s, n.point, n.detail, n.embedding, w.title, "
-            f"w.source_ref{extra_cols} "
-            "FROM notes n JOIN works w ON w.id = n.work_id "
-            "WHERE w.status = 'done'"
-        )
-        params: list[int] = []
-        if allowed is not None:
-            sorted_ids = sorted(allowed)
-            placeholders = ",".join("?" for _ in sorted_ids)
-            sql += f" AND w.id IN ({placeholders})"
-            params.extend(sorted_ids)
+        work_meta = _fetch_work_meta(conn, allowed, ("done",))
+        if not work_meta:
+            return []
 
-        rows = conn.execute(sql, params).fetchall()
+        eligible_wids = set(work_meta.keys())
+        has_media_cols = {"source_type", "file_path"} <= _works_columns(conn)
+        q_terms = fts.extract_query_terms(question)
+
+        qvec = embedder.embed([question], is_query=True)[0]
+        buckets = _get_table_matrix(conn, "notes")
+        vec_scores, _ = _score_matrix(buckets, qvec, eligible_wids, label="note")
+
+        lex_scores: dict[int, float] = {}
+        rows: list[sqlite3.Row] | None = None
+        if _fts_is_ready(conn, "notes", "notes_fts"):
+            raw_bm25 = _fts_bm25_scores(
+                conn, "notes_fts", "note_id", question, eligible_wids, limit=150
+            )
+            lex_scores = {rid: s for rid, s in raw_bm25.items() if s > 0}
+        else:
+            sorted_wids = sorted(eligible_wids)
+            w_ph = ",".join("?" for _ in sorted_wids)
+            rows = conn.execute(
+                "SELECT rowid AS _rid, work_id, t_s, point, detail, "
+                "(embedding IS NOT NULL) AS has_emb "
+                f"FROM notes WHERE work_id IN ({w_ph})",
+                sorted_wids,
+            ).fetchall()
+            for r in rows:
+                w = work_meta.get(int(r["work_id"]))
+                title = w["title"] if w else ""
+                s = _lexical_score(question, f"{title}\n{r['point']} {r['detail'] or ''}")
+                if s > 0:
+                    lex_scores[int(r["_rid"])] = s
+
+        if rows is None:
+            cand_rids = _top_vec_rids(vec_scores, max(150, top_k * 30)) | set(lex_scores.keys())
+            if not cand_rids:
+                return []
+            sorted_cands = sorted(cand_rids)
+            c_ph = ",".join("?" for _ in sorted_cands)
+            rows = conn.execute(
+                "SELECT rowid AS _rid, work_id, t_s, point, detail, "
+                "(embedding IS NOT NULL) AS has_emb "
+                f"FROM notes WHERE rowid IN ({c_ph})",
+                sorted_cands,
+            ).fetchall()
+
         if not rows:
             return []
-        qvec = embedder.embed([question], is_query=True)[0]
-        scored = []
-        warned_dim = False
-        for r in rows:
-            cvec = embedder.from_blob(r["embedding"])
-            if cvec is None:
+
+        row_by_rid = {int(r["_rid"]): r for r in rows}
+        vec_scores = {rid: s for rid, s in vec_scores.items() if rid in row_by_rid}
+        lex_scores = {rid: s for rid, s in lex_scores.items() if rid in row_by_rid}
+
+        vec_ranks = _rank_map(vec_scores, positive_only=True)
+        lex_ranks = _rank_map(lex_scores, positive_only=True)
+
+        scored: list[tuple[float, sqlite3.Row, sqlite3.Row]] = []
+        for rid, r in row_by_rid.items():
+            w = work_meta.get(int(r["work_id"]))
+            if w is None:
                 continue
-            if cvec.shape != qvec.shape:
-                if not warned_dim:
-                    logger.warning(
-                        "跳过维度不匹配的 note 向量: stored=%s vs query=%s",
-                        cvec.shape, qvec.shape,
+            cos = vec_scores.get(rid)
+            l_rank = lex_ranks.get(rid)
+            if cos is None:
+                # Skip rows with mismatched embedding dimension, but recall NULL-embedding notes via FTS
+                if r["has_emb"] or l_rank is None:
+                    continue
+                cov = fts.lexical_coverage(
+                    q_terms, f"{w['title']}\n{r['point']} {r['detail'] or ''}"
+                )
+                score = _rrf_hybrid_score(
+                    0.0,
+                    None,
+                    l_rank,
+                    cov,
+                    vec_weight=0.85,
+                    base_rrf=0.0,
+                    cov_weight=0.45,
+                )
+            else:
+                cov = (
+                    fts.lexical_coverage(
+                        q_terms, f"{w['title']}\n{r['point']} {r['detail'] or ''}"
                     )
-                    warned_dim = True
+                    if l_rank is not None
+                    else 0.0
+                )
+                score = _rrf_hybrid_score(
+                    cos,
+                    vec_ranks.get(rid),
+                    l_rank,
+                    cov,
+                    vec_weight=0.85,
+                    base_rrf=0.0,
+                    cov_weight=0.22,
+                )
+            if score <= 0:
                 continue
-            cos = float(np.dot(qvec, cvec))
-            if cos <= 0:
-                continue
-            scored.append((cos, r))
+            scored.append((score, r, w))
+
         scored.sort(key=lambda x: x[0], reverse=True)
         return [
             {
                 "work_id": r["work_id"],
-                "title": r["title"],
+                "title": w["title"],
                 "t_s": r["t_s"],
                 "point": r["point"],
                 "detail": r["detail"],
                 "score": round(s, 4),
                 "external_url": media_links.timestamped_external_url(
-                    r["source_ref"], r["t_s"]
+                    w["source_ref"], r["t_s"]
                 ),
                 "has_local_media": (
-                    media_links.has_local_media(r["source_type"], r["file_path"])
+                    media_links.has_local_media(w["source_type"], w["file_path"])
                     if has_media_cols
                     else False
                 ),
             }
-            for s, r in scored[:top_k]
+            for s, r, w in scored[:top_k]
         ]
     finally:
         if owns_conn:

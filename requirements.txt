@@ -8,8 +8,10 @@ pillow>=10.0
 imageio-ffmpeg>=0.5
 yt-dlp>=2024.10
 fastembed>=0.4
+python-multipart>=0.0.9
 
-# Optional extras (install via pyproject.toml extras, e.g. pip install -e ".[whisper,dev]"):
+# Optional extras (install via pyproject.toml extras, e.g. pip install -e ".[whisper,ocr,dev]"):
 # faster-whisper>=1.0        # [whisper] local ASR transcription
+# rapidocr-onnxruntime>=1.3  # [ocr] local ONNX OCR frame pre-filtering
 # pytest>=8.0                # [dev] test runner
 # ruff>=0.6                  # [dev] linter

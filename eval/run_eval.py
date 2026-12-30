@@ -73,6 +73,8 @@ def build_eval_db(strategy: str, force: bool = False) -> Path:
         )
         ev.execute("""CREATE TABLE chunks (work_id INTEGER, idx INTEGER, start_s REAL, end_s REAL,
                       asr_text TEXT, ocr_text TEXT, visual_text TEXT, text TEXT, embedding BLOB)""")
+        ev.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+                      chunk_id UNINDEXED, work_id UNINDEXED, title_tokens, body_tokens)""")
         ev.execute("CREATE TABLE meta (works INTEGER, chunks INTEGER)")
         ev.execute("INSERT INTO meta VALUES (?,?)", fp)
         ev.commit()
@@ -93,6 +95,7 @@ def build_eval_db(strategy: str, force: bool = False) -> Path:
                     (wid, i, c["start_s"], c["end_s"], c["asr_text"], c["ocr_text"],
                      c["visual_text"], c["text"], embedder.to_blob(v)))
             ev.commit()
+        db.ensure_fts_populated(ev)
         ev.execute("DETACH DATABASE m")
         n = ev.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
     print(f"[{strategy}] 分块库就绪: {len(works)} 作品 / {n} 块 ({time.time() - t0:.0f}s)")

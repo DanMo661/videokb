@@ -13,6 +13,7 @@ import re
 import time
 
 from . import embedder, llm
+from .db import sync_fts_for_work
 
 PROMPT = (
     "你是知识浓缩器。下面是一个视频的标题、带时间戳的转写和画面文字。"
@@ -182,5 +183,6 @@ def generate(conn, work_id: int, title: str, segs: list[dict], kfs: list[dict],
         conn.execute(
             "INSERT INTO notes (work_id, idx, t_s, point, detail, embedding) VALUES (?,?,?,?,?,?)",
             (work_id, i, c["t_s"], c["point"], c["detail"], embedder.to_blob(v)))
+    sync_fts_for_work(conn, work_id, commit=False)
     conn.commit()
     return len(cards)

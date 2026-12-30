@@ -80,6 +80,9 @@ EMBED_MODEL = "BAAI/bge-small-zh-v1.5"
 
 API_KEY_FIELDS = ("text_api_key", "vision_api_key", "embed_api_key")
 VALID_EMBED_MODES = ("local", "api")
+VALID_VISION_MODES = ("hybrid", "local_ocr", "vlm_all")
+VALID_SUBTITLE_FIRST = ("true", "false")
+VALID_MEDIA_RETENTION = ("keep", "compress_480p", "audio_only")
 VALID_WHISPER_MODELS = frozenset({
     "tiny", "tiny.en",
     "base", "base.en",
@@ -101,6 +104,9 @@ ENV_MAP: dict[str, str] = {
     "embed_base_url": "EMBED_BASE_URL",
     "embed_api_key": "EMBED_API_KEY",
     "whisper_model": "WHISPER_MODEL",
+    "vision_mode": "VISION_MODE",
+    "subtitle_first": "SUBTITLE_FIRST",
+    "media_retention": "MEDIA_RETENTION",
     "export_dir": "EXPORT_DIR",
 }
 
@@ -148,6 +154,9 @@ def _default_settings() -> dict[str, str]:
         "embed_base_url": "",
         "embed_api_key": "",
         "whisper_model": WHISPER_MODEL,
+        "vision_mode": "hybrid",
+        "subtitle_first": "true",
+        "media_retention": "keep",
         "export_dir": str(get_path("EXPORT_DIR")),
     }
 
@@ -202,6 +211,12 @@ def load_settings() -> dict[str, str]:
         cfg["embed_model"] = EMBED_MODEL
     if not cfg["whisper_model"]:
         cfg["whisper_model"] = WHISPER_MODEL
+    if cfg["vision_mode"] not in VALID_VISION_MODES:
+        cfg["vision_mode"] = "hybrid"
+    sub_val = cfg["subtitle_first"].lower()
+    cfg["subtitle_first"] = sub_val if sub_val in VALID_SUBTITLE_FIRST else "true"
+    if cfg["media_retention"] not in VALID_MEDIA_RETENTION:
+        cfg["media_retention"] = "keep"
     if not cfg["export_dir"]:
         cfg["export_dir"] = str(get_path("EXPORT_DIR"))
     return cfg
@@ -311,6 +326,24 @@ def save_settings(patch: dict[str, Any]) -> dict[str, str]:
                 continue
             if sval not in VALID_WHISPER_MODELS and not Path(sval).expanduser().is_dir():
                 raise ValueError(f"不支持的 whisper_model: {sval}")
+        if key == "vision_mode":
+            if not sval:
+                updated.pop("vision_mode", None)
+                continue
+            if sval not in VALID_VISION_MODES:
+                raise ValueError(f"vision_mode must be one of {VALID_VISION_MODES}")
+        if key == "subtitle_first":
+            if not sval:
+                updated.pop("subtitle_first", None)
+                continue
+            if sval not in VALID_SUBTITLE_FIRST:
+                raise ValueError(f"subtitle_first must be one of {VALID_SUBTITLE_FIRST}")
+        if key == "media_retention":
+            if not sval:
+                updated.pop("media_retention", None)
+                continue
+            if sval not in VALID_MEDIA_RETENTION:
+                raise ValueError(f"media_retention must be one of {VALID_MEDIA_RETENTION}")
         if key == "embed_model" and not sval:
             updated.pop("embed_model", None)
             continue

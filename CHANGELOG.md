@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.0 (2026-12-29)
+
+### Highlights
+- **Platform Subtitles First & Unified `yt-dlp` Ingestion**: Added `videokb/subtitles.py` (VTT / SRT / YouTube `json3` parsers with tag cleanup and rolling-cue deduplication) and unified webpage downloads through `yt-dlp` (`subtitle_first = true` skips Whisper when valid platform subtitles exist).
+- **Pure Audio Support & Web Drag-and-Drop Upload**: Added `AUDIO_EXTS` / `MEDIA_EXTS` support across ingest, `/api/media`, and the Web UI (`POST /api/upload` with streaming `.part` size enforcement and `python-multipart` dependency); audio items automatically skip keyframe extraction and vision analysis.
+- **Segmented-Quota Keyframes, dHash Dedup & Local RapidOCR Pre-Filtering**: Replaced front-loaded `-frames:v 40` keyframe extraction with duration-bucketed full-video coverage and pure-Pillow `dhash` deduplication (`ffmpeg.py`). Added optional `[ocr]` extra (`rapidocr-onnxruntime>=1.3`, `videokb/ocr.py`) with `vision_mode` (`hybrid` / `local_ocr` / `vlm_all`) to pre-filter low-information frames before VLM calls.
+- **High-Speed Matrix + SQLite FTS5 Hybrid Retrieval**: Added `videokb/fts.py` (zero-dep CJK unigram/bigram + English identifier tokenizer and FTS5-safe query builder), `chunks_fts` / `notes_fts` tables with automatic backfill on legacy DBs, thread-safe in-memory NumPy matrix cache with cross-connection invalidation, and RRF hybrid scoring for both `search()` and `search_notes()`.
+- **Media Retention Governance & Realtime SSE Progress**: Added `media_retention` (`keep` / `compress_480p` / `audio_only`), `ffmpeg.transcode_480p()`, `GET /api/storage`, `POST /api/storage/cleanup` (strictly scoped to completed files inside `SOURCES_DIR`), `GET /api/events` realtime progress SSE, and Settings/Upload UI controls.
+
 ## v0.3.0 (2026-12-29)
 
 ### Highlights

@@ -50,7 +50,7 @@ cd <本仓库目录>
 ## 结构约定
 
 - `videokb/` 核心包源码；`eval/` 评测脚本（`run_eval.py`、`harvest_bilibili.py`）；`tests/` 单元测试；`data/` 运行产物（SQLite + 资产 + `settings.json`），**不进 git**
-- 模块划分：`transcribe`（ASR）/ `ffmpeg`（抽帧与转码）/ `vision`（OCR+画面描述）/ `chunking`（分块）/ `embedder`（向量化）/ `summarize`（总结）/ `notes`（知识卡片）/ `retrieve`（检索与流式问答）/ `llm`（OpenAI 兼容纯 `httpx` 客户端，含 `chat_stream`）/ `media_links`（B站/YouTube 时间戳外链与本地媒体校验）/ `pipeline`（单优先级队列）
+- 模块划分：`transcribe`（ASR）/ `subtitles`（平台字幕解析与优先拉取）/ `ffmpeg`（分段抽帧、dHash 去重与 480p 转码）/ `ocr`（可选本地 RapidOCR ONNX 预筛）/ `vision`（`hybrid`/`local_ocr`/`vlm_all` 视觉理解）/ `chunking`（分块）/ `embedder`（向量化）/ `summarize`（总结）/ `notes`（知识卡片）/ `fts`（中英轻量分词与 FTS5 安全查询）/ `retrieve`（内存矩阵 + FTS5 BM25 + RRF 混合检索与流式问答）/ `llm`（OpenAI 兼容纯 `httpx` 客户端，含 `chat_stream`）/ `media_links`（B站/YouTube 时间戳外链与本地媒体校验）/ `pipeline`（单优先级队列与 SSE 进度广播）
 - 配置三层优先级：环境变量 > `data/settings.json` > 默认值（向下兼容 `ZHIPU_API_KEY`），密钥永不打印进日志、永不回传明文。
 - 数据目录解析：`VIDEOKB_DATA_DIR` > 源码/editable 模式 `PACKAGE_ROOT/data` > wheel 安装模式 `Path.cwd()/data`。
 
@@ -60,7 +60,9 @@ cd <本仓库目录>
 - **ASR 用 `faster-whisper`（可选 `[whisper]` extra）**：优先 GPU（CTranslate2 + nvidia pip 轮子），失败自动降级 CPU int8；默认模型 `small`
 - **向量化用 `fastembed`（纯 ONNXRuntime，零 PyTorch）加载 `BAAI/bge-small-zh-v1.5`（512 维）**，默认走 `HF_ENDPOINT=https://hf-mirror.com` 并缓存在 `MODELS_DIR`
 - **LLM/视觉接入用 `videokb/llm.py`（纯 `httpx` OpenAI 兼容客户端）**：云端请求带全局 AIMD 自适应限速器（防 429 拥堵）+ 串行视觉单并发 + 512px/q70 压缩；本地环回端点（Ollama）免密并绕过系统代理；Zero-Key 纯本地模式可正常走完导入管线并降级输出本地检索摘要
-- **存储用 stdlib `sqlite3`**，不上 ORM
+- **存储用 stdlib `sqlite3` + FTS5**：`chunks_fts` / `notes_fts` 自动同步回填，配合线程安全内存 NumPy 矩阵缓存与 RRF 混合融合
+- **OCR 预筛与纯音频**：可选 `[ocr]`（`rapidocr-onnxruntime`）复用 ONNXRuntime 预筛关键帧减少 VLM 调用；纯音频（`.mp3`/`.m4a`/`.wav`/`.flac`/`.ogg`/`.opus`/`.aac`）自动跳过抽帧与识图
+- **存储生命周期**：支持 `media_retention`（`keep` / `compress_480p` / `audio_only`）与 `/api/storage`治理，严格只处理 `status='done'` 且位于 `SOURCES_DIR` 内的受管文件
 - 分块策略集中在 `chunking.py`，**方法名 = 证据增强分块（evidence-enriched chunking）**，因子化策略：`asr` / `asr+ocr` / `asr+visual` / `asr+ts` / `full`（默认，兼容旧名 `aligned`）/ `uniform`（旧名 `asr_only` 兼容 `asr`）
 - **两层检索架构**：`notes` 表 = 知识卡片层 + `chunks` 表 = 原文片段层；检索 = 卡片优先作答 + 片段时间戳溯源
 - **回声降权**（`retrieve.search` 的 `echo_prior`）：开场段、结尾套话段及复述标题 ≥70% 的段降权

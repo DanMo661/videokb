@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import config
-from .ffmpeg import VIDEO_EXTS
+from .ffmpeg import MEDIA_EXTS
 
 _BILI_VIDEO_RE = re.compile(r"/(?:video/|BV[\w]+|av\d+)", re.IGNORECASE)
 
@@ -77,7 +77,7 @@ def has_local_media(source_type: str | None, file_path: str | None) -> bool:
         resolved = Path(fp).expanduser().resolve()
     except OSError:
         return False
-    if not resolved.is_file() or resolved.suffix.lower() not in VIDEO_EXTS:
+    if not resolved.is_file() or resolved.suffix.lower() not in MEDIA_EXTS:
         return False
     if source_type != "file":
         try:

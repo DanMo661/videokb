@@ -12,8 +12,22 @@ const SETTING_KEYS = [
   'text_base_url', 'text_api_key', 'text_model',
   'vision_base_url', 'vision_api_key', 'vision_model',
   'embed_mode', 'embed_model', 'embed_base_url', 'embed_api_key',
-  'whisper_model', 'export_dir',
+  'whisper_model', 'vision_mode', 'subtitle_first', 'media_retention',
+  'export_dir',
 ];
+
+const STAGE_LABELS = {
+  starting: '准备中',
+  subtitle: '拉取字幕',
+  download: '下载媒体',
+  transcribe: '语音转写',
+  keyframes: '提取关键帧',
+  ocr: '本地OCR',
+  vision: '视觉理解',
+  chunk: '分块向量化',
+  summarize: '生成摘要',
+  done: '处理完成',
+};
 
 const BASE_WHISPER_MODELS = [
   'tiny', 'tiny.en',
@@ -437,6 +451,71 @@ if (typeof document !== 'undefined') {
       const linksText = ref('');
       const submittingLinks = ref(false);
       const processingInbox = ref(false);
+      const uploadInputRef = ref(null);
+      const dragOver = ref(false);
+      const uploadingFiles = ref(false);
+      const uploadStatusText = ref('');
+
+      function formatBytes(bytes) {
+        const b = Number(bytes) || 0;
+        if (b < 1024) return `${b} B`;
+        if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+        if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+        return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+      }
+
+      function triggerFileUpload() {
+        if (uploadInputRef.value) {
+          uploadInputRef.value.value = '';
+          uploadInputRef.value.click();
+        }
+      }
+
+      async function uploadMediaFiles(fileList) {
+        const files = Array.from(fileList || []).filter(Boolean);
+        if (!files.length || uploadingFiles.value) return;
+        uploadingFiles.value = true;
+        uploadStatusText.value = `正在上传 ${files.length} 个文件…`;
+        const fd = new FormData();
+        for (const f of files) {
+          fd.append('files', f);
+        }
+        try {
+          const resp = await fetch('/api/upload', { method: 'POST', body: fd });
+          const r = await resp.json();
+          if (resp.ok && r.ok) {
+            const msg = `上传完成：入队 ${r.queued} 个${r.skipped ? `，去重跳过 ${r.skipped} 个` : ''}`;
+            uploadStatusText.value = msg;
+            toast(msg);
+          } else {
+            const errMsg = r.message || `上传失败 (${resp.status})`;
+            uploadStatusText.value = errMsg;
+            toast(errMsg);
+          }
+        } catch (e) {
+          const errMsg = '上传失败：' + String(e);
+          uploadStatusText.value = errMsg;
+          toast(errMsg);
+        } finally {
+          uploadingFiles.value = false;
+          refreshWorks();
+        }
+      }
+
+      function onFileInputChange(ev) {
+        const list = ev?.target?.files;
+        if (list && list.length) {
+          uploadMediaFiles(list);
+        }
+      }
+
+      function onFileDrop(ev) {
+        dragOver.value = false;
+        const list = ev?.dataTransfer?.files;
+        if (list && list.length) {
+          uploadMediaFiles(list);
+        }
+      }
 
       async function submitLinks() {
         const text = linksText.value.trim();
@@ -1181,6 +1260,45 @@ if (typeof document !== 'undefined') {
         vision: { msg: '', ok: null },
         embed: { msg: '', ok: null },
       });
+      const storageInfo = ref(null);
+      const cleaningStorage = ref(false);
+
+      async function loadStorageInfo() {
+        try {
+          const resp = await fetch('/api/storage');
+          if (resp.ok) {
+            const data = await resp.json();
+            if (data.ok) storageInfo.value = data;
+          }
+        } catch {}
+      }
+
+      async function runStorageCleanup(action) {
+        const promptMsg = action === 'delete_sources'
+          ? '确定释放所有带外链的已下载原片？关键帧、转写与知识卡片将完整保留，本地上传文件不会被删。'
+          : '确定将受管目录中大于 480p（或非 H.264 MP4）的已完成视频转码压缩为 480p？';
+        if (!confirm(promptMsg)) return;
+        cleaningStorage.value = true;
+        try {
+          const resp = await fetch('/api/storage/cleanup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action }),
+          });
+          const r = await resp.json();
+          if (resp.ok && r.ok) {
+            toast(`已处理 ${r.processed} 个文件，释放 ${formatBytes(r.freed_bytes)}`);
+            await loadStorageInfo();
+            refreshWorks();
+          } else {
+            toast(r.message || '清理失败');
+          }
+        } catch (e) {
+          toast('清理失败：' + e);
+        } finally {
+          cleaningStorage.value = false;
+        }
+      }
 
       async function loadSettingsState() {
         try {
@@ -1208,6 +1326,7 @@ if (typeof document !== 'undefined') {
             settingsForm[k] = r.settings[k] || '';
           }
         }
+        loadStorageInfo();
         settingsOpen.value = true;
       }
 
@@ -1268,11 +1387,22 @@ if (typeof document !== 'undefined') {
         }
       }
 
-      // ---- 轮询数据与日志 ----
+      // ---- 实时 SSE 与低频兜底轮询 ----
       const logLines = ref([]);
       const logName = ref('');
       const logLabel = computed(() => (logName.value ? `实时服务日志 · ${logName.value}` : '实时服务日志'));
       const logRef = ref(null);
+      const progressInfo = ref(null);
+      const sseConnected = ref(false);
+
+      const stageLabel = (stage) => STAGE_LABELS[stage] || stage || '';
+      const activeProgressText = computed(() => {
+        const p = progressInfo.value;
+        if (!p || queue.value.current == null || p.work_id !== queue.value.current) return '';
+        const lbl = stageLabel(p.stage);
+        if (!lbl) return '';
+        return p.percent != null ? `${lbl} ${p.percent}%` : lbl;
+      });
 
       const logLineClass = (line) => {
         if (line.includes('ERROR') || line.includes('Traceback')) return 'log-err';
@@ -1286,6 +1416,9 @@ if (typeof document !== 'undefined') {
           const r = await (await fetch('/api/works')).json();
           works.value = r.works || [];
           queue.value = r.queue || queue.value;
+          if (r.queue && 'progress' in r.queue) {
+            progressInfo.value = r.queue.progress;
+          }
           initialLoaded.value = true;
           const validIds = new Set(works.value.map((w) => w.id));
           if (selectedWorkIds.value.some((id) => !validIds.has(id))) {
@@ -1334,13 +1467,51 @@ if (typeof document !== 'undefined') {
 
       let worksTimer = null;
       let logsTimer = null;
+      let eventSource = null;
+
+      function connectEvents() {
+        if (typeof EventSource === 'undefined') return;
+        try {
+          eventSource = new EventSource('/api/events');
+          eventSource.addEventListener('open', () => {
+            sseConnected.value = true;
+          });
+          eventSource.addEventListener('status', (ev) => {
+            sseConnected.value = true;
+            try {
+              const data = JSON.parse(ev.data);
+              const prevCur = queue.value.current;
+              const prevDone = queue.value.done;
+              queue.value = { ...queue.value, ...data };
+              progressInfo.value = data.progress || null;
+              if (prevCur !== data.current || prevDone !== data.done) {
+                refreshWorks();
+              }
+            } catch {}
+          });
+          eventSource.addEventListener('progress', (ev) => {
+            sseConnected.value = true;
+            try {
+              progressInfo.value = JSON.parse(ev.data);
+            } catch {}
+          });
+          eventSource.addEventListener('error', () => {
+            sseConnected.value = false;
+          });
+        } catch {}
+      }
 
       onMounted(() => {
         document.addEventListener('keydown', onGlobalKeydown);
         loadSettingsState();
         refreshWorks();
         pollLog();
-        worksTimer = setInterval(refreshWorks, 3000);
+        connectEvents();
+        worksTimer = setInterval(() => {
+          if (!sseConnected.value || queue.value.current != null) {
+            refreshWorks();
+          }
+        }, 4000);
         logsTimer = setInterval(pollLog, 2500);
       });
 
@@ -1349,6 +1520,10 @@ if (typeof document !== 'undefined') {
         clearInterval(worksTimer);
         clearInterval(logsTimer);
         clearTimeout(toastTimer);
+        if (eventSource) {
+          eventSource.close();
+          eventSource = null;
+        }
         if (streamController) {
           streamController.abort();
         }
@@ -1379,6 +1554,14 @@ if (typeof document !== 'undefined') {
         linksText,
         submittingLinks,
         processingInbox,
+        uploadInputRef,
+        dragOver,
+        uploadingFiles,
+        uploadStatusText,
+        formatBytes,
+        triggerFileUpload,
+        onFileInputChange,
+        onFileDrop,
         submitLinks,
         processInbox,
         questionInput,
@@ -1453,6 +1636,10 @@ if (typeof document !== 'undefined') {
         settingsForm,
         whisperModelOptions,
         testResults,
+        storageInfo,
+        cleaningStorage,
+        loadStorageInfo,
+        runStorageCleanup,
         openSettings,
         closeSettings,
         saveSettingsForm,
@@ -1461,6 +1648,8 @@ if (typeof document !== 'undefined') {
         logLabel,
         logRef,
         logLineClass,
+        progressInfo,
+        activeProgressText,
       };
     },
   }).mount('#app');

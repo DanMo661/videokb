@@ -68,6 +68,7 @@ tailwind.config = {
           <template v-if="queue.current != null">
             <span class="text-emerald-400">●</span>
             <span class="text-white/90 ml-1">编目 #{{ padId(queue.current) }}</span>
+            <span v-if="activeProgressText" class="text-sky-300 ml-1">· {{ activeProgressText }}</span>
             <span class="ml-1">· 等待 {{ queue.waiting }}</span>
           </template>
           <template v-else>
@@ -88,7 +89,7 @@ tailwind.config = {
     <span class="font-semibold tracking-tight">VideoKB</span>
     <span class="ml-auto inline-flex items-center gap-1.5 text-xs text-mutefg">
       <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="queue.current != null ? 'bg-emerald-500 motion-safe:animate-pulse' : 'bg-mutefg/50'"></span>
-      <template v-if="queue.current != null">编目中 #{{ padId(queue.current) }} · 余 {{ queue.waiting }}</template>
+      <template v-if="queue.current != null">编目中 #{{ padId(queue.current) }}<template v-if="activeProgressText"> · {{ activeProgressText }}</template> · 余 {{ queue.waiting }}</template>
       <template v-else>队列空闲</template>
     </span>
     <button type="button" @click="openSettings()" class="rounded-lg border border-line px-2.5 h-7 text-xs font-medium hover:bg-canvas active:translate-y-px cursor-pointer">设置</button>
@@ -110,7 +111,7 @@ tailwind.config = {
           </span>
           <span class="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-xs text-mutefg">
             <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="queue.current != null ? 'bg-emerald-500 motion-safe:animate-pulse' : 'bg-mutefg/50'"></span>
-            <template v-if="queue.current != null">编目中 #{{ padId(queue.current) }} · 余 {{ queue.waiting }}</template>
+            <template v-if="queue.current != null">编目中 #{{ padId(queue.current) }}<template v-if="activeProgressText"> · {{ activeProgressText }}</template> · 余 {{ queue.waiting }}</template>
             <template v-else>队列空闲</template>
           </span>
         </div>
@@ -152,12 +153,12 @@ tailwind.config = {
           <div class="flex items-center gap-2 mb-4">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-mutefg"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
             <h2 class="font-semibold tracking-tight">收录</h2>
-            <span class="text-xs text-mutefg ml-auto">B站 / 直链自动 · 抖音待解析</span>
+            <span class="text-xs text-mutefg ml-auto">网页字幕优先 · 视频/音频本地上传</span>
           </div>
-          <textarea v-model="linksText" rows="5"
+          <textarea v-model="linksText" rows="4"
             class="w-full rounded-xl border border-line bg-canvas/60 px-3.5 py-3 text-sm leading-relaxed resize-y transition-colors focus:border-accent"
-            placeholder="粘贴视频链接，一行一条或混在分享文案里。&#10;· B站 / 视频直链 → 自动下载入库&#10;· 抖音链接 → 登记为待解析状态（需先补入直链或放入 inbox/ 本地导入）"></textarea>
-          <div class="mt-4 flex flex-wrap items-center gap-2.5">
+            placeholder="粘贴视频或播客链接，一行一条或混在分享文案里。&#10;· B站 / YouTube / 播客 / 媒体直链 → 自动下载入库（有字幕则秒跳过 Whisper）&#10;· 抖音链接 → 登记为待解析状态（需先补入直链或本地上传）"></textarea>
+          <div class="mt-3 flex flex-wrap items-center gap-2.5">
             <button type="button" :disabled="submittingLinks" @click="submitLinks()"
               class="inline-flex items-center gap-1.5 rounded-lg bg-accent text-white px-4 h-9 text-sm font-medium hover:bg-blue-700 active:bg-blue-800 active:translate-y-px transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
@@ -167,6 +168,23 @@ tailwind.config = {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
               编目 inbox</button>
             <span class="text-xs text-mutefg">文件放 <code class="rounded bg-canvas border border-line px-1 py-px font-mono text-[11px]">inbox/</code> 后点编目</span>
+          </div>
+
+          <!-- 拖拽上传框 -->
+          <input ref="uploadInputRef" type="file" multiple
+            accept="video/*,audio/*,.mp4,.mov,.mkv,.webm,.avi,.flv,.m4v,.ts,.mp3,.m4a,.wav,.flac,.ogg,.opus,.aac"
+            class="hidden" @change="onFileInputChange($event)">
+          <div @dragover.prevent="dragOver = true" @dragleave.prevent="dragOver = false" @drop.prevent="onFileDrop($event)"
+            class="mt-3 rounded-xl border border-dashed px-3.5 py-3 text-xs transition-colors flex flex-wrap items-center justify-between gap-2"
+            :class="dragOver ? 'border-accent bg-accentsoft/50 text-fg' : 'border-line bg-canvas/50 text-mutefg'">
+            <div class="min-w-0">
+              <div class="font-medium text-fg">拖拽视频或音频文件到此上传</div>
+              <div class="text-[11px] text-mutefg mt-0.5 leading-relaxed break-words">{{ uploadStatusText || '支持 MP4 / MKV / WEBM / MP3 / M4A / WAV / FLAC（单文件上限 500MB）' }}</div>
+            </div>
+            <button type="button" :disabled="uploadingFiles" @click="triggerFileUpload()"
+              class="shrink-0 rounded-lg border border-line bg-card text-fg px-3 h-8 text-xs font-medium hover:bg-accentsoft hover:text-accent hover:border-accent/40 active:translate-y-px transition-colors cursor-pointer disabled:opacity-50">
+              {{ uploadingFiles ? '上传中…' : '选择文件' }}
+            </button>
           </div>
         </section>
 
@@ -428,6 +446,9 @@ tailwind.config = {
                     <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="badgeInfo(w.status, queue.current === w.id).dotCls"></span>
                     {{ badgeInfo(w.status, queue.current === w.id).label }}
                   </span>
+                  <div v-if="queue.current === w.id && activeProgressText" class="text-[11px] text-accent font-mono mt-0.5 whitespace-nowrap">
+                    {{ activeProgressText }}
+                  </div>
                 </td>
                 <td class="py-2.5 px-3 max-w-[420px]">
                   <button type="button" @click="openWorkDrawer(w.id)"
@@ -573,7 +594,13 @@ tailwind.config = {
               <div class="lg:col-span-5 space-y-4">
                 <div class="rounded-2xl border border-line bg-canvas/40 p-3 space-y-2.5">
                   <template v-if="drawerDetail.work.has_local_media && !videoLoadFailed && !forceFallbackView">
-                    <video ref="videoRef" controls preload="metadata"
+                    <audio v-if="drawerDetail.work.is_audio" ref="videoRef" controls preload="metadata"
+                      class="w-full"
+                      :src="'/api/media/' + drawerDetail.work.id"
+                      @loadedmetadata="onVideoLoadedMetadata()"
+                      @timeupdate="onVideoTimeUpdate()"
+                      @error="onVideoError()"></audio>
+                    <video v-else ref="videoRef" controls preload="metadata"
                       class="w-full rounded-xl bg-black aspect-video max-h-72"
                       :src="'/api/media/' + drawerDetail.work.id"
                       @loadedmetadata="onVideoLoadedMetadata()"
@@ -773,7 +800,7 @@ tailwind.config = {
                   <div v-if="!drawerDetail.keyframes.length" class="text-xs text-mutefg py-8 text-center rounded-xl border border-dashed border-line">
                     暂无关键帧记录
                   </div>
-                  <div v-else class="grid sm:grid-cols-2 gap-3">
+                  <div v-else class="grid sm:grid-cols-2 gap-3 items-start">
                     <button v-for="kf in drawerDetail.keyframes" :key="kf.id" type="button"
                       @click="seekTo(kf.t_s)"
                       class="text-left rounded-xl border border-line bg-card overflow-hidden hover:border-accent/60 active:translate-y-px transition-colors cursor-pointer">
@@ -846,7 +873,7 @@ tailwind.config = {
           </div>
           <div class="grid sm:grid-cols-3 gap-2.5">
             <input v-model="settingsForm.vision_base_url" placeholder="Vision Base URL（可选）" class="sm:col-span-2 rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
-            <input v-model="settingsForm.vision_model" placeholder="视觉模型名（如 glm-4.6v-flash）" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+            <input v-model="settingsForm.vision_model" placeholder="如 glm-4.6v-flash" class="rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
           </div>
           <input v-model="settingsForm.vision_api_key" type="text" autocomplete="off" placeholder="Vision API Key（可选）" class="w-full rounded-lg border border-line bg-canvas/60 px-3 h-8 font-mono focus:border-accent">
           <div v-if="testResults.vision.msg" :class="testResults.vision.ok === true ? 'text-emerald-600' : (testResults.vision.ok === false ? 'text-danger' : 'text-mutefg')">{{ testResults.vision.msg }}</div>
@@ -882,6 +909,88 @@ tailwind.config = {
           <div class="sm:col-span-2">
             <label class="block text-mutefg mb-1" for="cfg_export_dir">默认 Obsidian 导出目录</label>
             <input id="cfg_export_dir" v-model="settingsForm.export_dir" placeholder="留空则恢复默认 data/export" class="w-full rounded-lg border border-line bg-canvas/60 px-3 h-8 focus:border-accent">
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-line p-4 space-y-3">
+          <div class="flex items-center gap-2">
+            <span class="font-semibold text-sm">处理与存储策略</span>
+            <span class="text-mutefg">控制字幕优先、OCR 预筛与原片瘦身</span>
+          </div>
+          <div class="grid sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-mutefg mb-1" for="cfg_vision_mode">视觉处理模式</label>
+              <select id="cfg_vision_mode" v-model="settingsForm.vision_mode" class="w-full rounded-lg border border-line bg-card px-2.5 h-8 cursor-pointer">
+                <option value="hybrid">hybrid（本地OCR预筛+精选VLM）</option>
+                <option value="local_ocr">local_ocr（仅本地RapidOCR）</option>
+                <option value="vlm_all">vlm_all（全帧VLM）</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-mutefg mb-1" for="cfg_subtitle_first">平台字幕优先</label>
+              <select id="cfg_subtitle_first" v-model="settingsForm.subtitle_first" class="w-full rounded-lg border border-line bg-card px-2.5 h-8 cursor-pointer">
+                <option value="true">true（优先拉字幕跳过Whisper）</option>
+                <option value="false">false（始终下载并转写）</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-mutefg mb-1" for="cfg_media_retention">原片保留策略</label>
+              <select id="cfg_media_retention" v-model="settingsForm.media_retention" class="w-full rounded-lg border border-line bg-card px-2.5 h-8 cursor-pointer">
+                <option value="keep">keep（完整保留原片）</option>
+                <option value="compress_480p">compress_480p（转码480p瘦身）</option>
+                <option value="audio_only">audio_only（外链完成后清原片）</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-line p-4 space-y-3">
+          <div class="flex items-center gap-2">
+            <span class="font-semibold text-sm">本地存储空间统计</span>
+            <span class="text-mutefg">仅释放带外链的已下载原片，本地上传文件不会被删</span>
+            <button type="button" @click="loadStorageInfo()" class="ml-auto rounded-lg border border-line px-2.5 h-7 font-medium hover:bg-canvas active:translate-y-px cursor-pointer">刷新</button>
+          </div>
+          <div v-if="storageInfo" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div class="rounded-lg bg-canvas border border-line px-3 py-2">
+              <div class="text-mutefg text-[11px]">受管原片</div>
+              <div class="font-mono font-semibold mt-0.5">{{ formatBytes(storageInfo.sources.bytes) }}</div>
+            </div>
+            <div class="rounded-lg bg-canvas border border-line px-3 py-2">
+              <div class="text-mutefg text-[11px]">关键帧</div>
+              <div class="font-mono font-semibold mt-0.5">{{ formatBytes(storageInfo.assets.bytes) }}</div>
+            </div>
+            <div class="rounded-lg bg-canvas border border-line px-3 py-2">
+              <div class="text-mutefg text-[11px]">数据库</div>
+              <div class="font-mono font-semibold mt-0.5">{{ formatBytes(storageInfo.db.bytes) }}</div>
+            </div>
+            <div class="rounded-lg bg-canvas border border-line px-3 py-2">
+              <div class="text-mutefg text-[11px]">模型缓存</div>
+              <div class="font-mono font-semibold mt-0.5">{{ formatBytes(storageInfo.models.bytes) }}</div>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="text-mutefg space-y-0.5">
+              <div>
+                可释放外链原片：<span class="font-mono text-fg">{{ storageInfo ? (storageInfo.deletable_sources ? storageInfo.deletable_sources.count : storageInfo.reclaimable.count) : 0 }}</span> 个
+                （<span class="font-mono text-fg">{{ storageInfo ? formatBytes(storageInfo.deletable_sources ? storageInfo.deletable_sources.bytes : storageInfo.reclaimable.bytes) : '0 B' }}</span>）
+              </div>
+              <div>
+                可压缩高分视频：<span class="font-mono text-fg">{{ storageInfo && storageInfo.compressible_videos ? storageInfo.compressible_videos.count : 0 }}</span> 个
+                （<span class="font-mono text-fg">{{ storageInfo && storageInfo.compressible_videos ? formatBytes(storageInfo.compressible_videos.bytes) : '0 B' }}</span>）
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" :disabled="cleaningStorage || !storageInfo || !(storageInfo.compressible_videos && storageInfo.compressible_videos.count)"
+                @click="runStorageCleanup('compress_480p')"
+                class="rounded-lg border border-line bg-card px-3 h-8 font-medium hover:bg-canvas active:translate-y-px transition-colors cursor-pointer disabled:opacity-50">
+                压缩为 480p
+              </button>
+              <button type="button" :disabled="cleaningStorage || !storageInfo || !((storageInfo.deletable_sources ? storageInfo.deletable_sources.count : storageInfo.reclaimable.count))"
+                @click="runStorageCleanup('delete_sources')"
+                class="rounded-lg border border-red-200 bg-red-50 text-danger px-3 h-8 font-medium hover:bg-red-100 active:translate-y-px transition-colors cursor-pointer disabled:opacity-50">
+                一键释放外链原片
+              </button>
+            </div>
           </div>
         </div>
       </div>
