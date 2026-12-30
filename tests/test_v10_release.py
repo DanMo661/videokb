@@ -9,8 +9,6 @@ import subprocess
 import tomllib
 from pathlib import Path
 
-import pytest
-
 from videokb import __version__, mcp_server
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -284,5 +282,3 @@ def test_ci_docker_and_windows_scripts():
         )
         res = subprocess.run([ps_exe, "-NoProfile", "-Command", ps_cmd], capture_output=True, text=True, check=False)
         assert res.returncode == 0, f"PowerShell syntax parse failed: {res.stderr}\n{res.stdout}"
-    else:
-        pytest.skip("powershell/pwsh not available on this platform")

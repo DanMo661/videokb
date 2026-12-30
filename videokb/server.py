@@ -91,6 +91,10 @@ _WIN_RESERVED = frozenset(
 def _safe_upload_stem(filename: str) -> str:
     stem = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", Path(filename).stem).strip().rstrip("._ ")
     stem = stem[:100].rstrip("._ ")
+    # Keep UTF-8 byte length <= 150 so `<stem>_<8hex>.<ext>.part` stays well under Linux 255B NAME_MAX
+    while len(stem.encode("utf-8")) > 150:
+        stem = stem[:-1]
+    stem = stem.rstrip("._ ")
     if not stem:
         stem = "upload"
     if stem.split(".", 1)[0].upper() in _WIN_RESERVED:
